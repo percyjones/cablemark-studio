@@ -1,0 +1,353 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Engine from '../src/engine.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// 1. Validate EVERY built-in template and extra LabelFlex preset fits strictly inside its sheet
+console.log(`Testing ${Engine.BUILTIN_TEMPLATES.length} built-in templates + ${Engine.EXTRA_LABELFLEX_PRESETS.length} extra LabelFlex presets...`);
+for (const tpl of [...Engine.BUILTIN_TEMPLATES, ...Engine.EXTRA_LABELFLEX_PRESETS]) {
+  const res = Engine.validateTemplate(tpl);
+  assert.equal(res.valid, true, `Template ${tpl.partNo} (${tpl.id}) failed validation: ${res.errors.join('; ')}`);
+}
+const centered = Engine.computeCenteredMargins({
+  sheetSize: 'letter',
+  cols: 2,
+  rows: 10,
+  labelWidthMm: 80,
+  labelHeightMm: 20,
+  gapXMm: 10,
+  gapYMm: 5,
+});
+assert.equal(centered.marginLeftMm, 22.95);
+assert.equal(centered.marginTopMm, 17.2);
+console.log('  OK: All built-in templates, extra LabelFlex presets, and auto-center math verified.');
+
+// 2. Test sequence generator (numeric + alpha + line2 + qty)
+const numSeq = Engine.generateSequence({
+  prefix: 'IDF1-P01-',
+  mode: 'numeric',
+  start: 1,
+  count: 24,
+  step: 1,
+  pad: 3,
+  suffix: '-A',
+  line2: 'RM-{n}',
+  qty: 2,
+});
+assert.equal(numSeq.length, 24);
+assert.equal(numSeq[0].line1, 'IDF1-P01-001-A');
+assert.equal(numSeq[0].line2, 'RM-001');
+assert.equal(numSeq[0].qty, 2);
+assert.equal(numSeq[23].line1, 'IDF1-P01-024-A');
+
+const alphaSeq = Engine.generateSequence({
+  prefix: 'TRK-',
+  mode: 'alpha',
+  alphaStart: 'Y',
+  count: 4,
+  step: 1,
+  qty: 1,
+});
+assert.deepEqual(alphaSeq.map((x) => x.line1), ['TRK-Y', 'TRK-Z', 'TRK-AA', 'TRK-AB']);
+console.log('  OK: Sequence generator (numeric, zero-pad, alpha rollover, Line 2, Qty).');
+
+// 3. Test Excel TSV & CSV paste parser
+const tsv = 'Cable ID\tLocation\tQty\nCAB-01\tRM 101\t2\nCAB-02\tRM 102\t4\nCAB-03\n';
+const parsedTsv = Engine.parseSpreadsheetPaste(tsv, 1);
+assert.equal(parsedTsv.length, 3);
+assert.deepEqual(parsedTsv[0], { line1: 'CAB-01', line2: 'RM 101', qty: 2 });
+assert.deepEqual(parsedTsv[1], { line1: 'CAB-02', line2: 'RM 102', qty: 4 });
+assert.deepEqual(parsedTsv[2], { line1: 'CAB-03', line2: '', qty: 1 });
+
+const csv = '"IDF1, A01","Rack 1",3\nIDF1-A02,Rack 2,1';
+const parsedCsv = Engine.parseSpreadsheetPaste(csv, 1);
+assert.equal(parsedCsv.length, 2);
+assert.deepEqual(parsedCsv[0], { line1: 'IDF1, A01', line2: 'Rack 1', qty: 3 });
+console.log('  OK: Excel TSV and quoted CSV parser.');
+
+// 4. Test pagination, multi-port strip packing, duplicates, and start-at-slot
+const revPatch = Engine.BUILTIN_TEMPLATES.find((t) => t.id === 'ax107527'); // 64/sheet, 6 ports/strip
+const layoutPatch = Engine.buildSheetPages(revPatch, numSeq, 62); // 24 * 2 = 48 items -> 8 strips, starting at slot 62 -> 3 on sheet 1, 5 on sheet 2
+assert.equal(layoutPatch.totalItems, 48);
+assert.equal(layoutPatch.totalPhysicalLabels, 8);
+assert.equal(layoutPatch.totalPages, 2);
+assert.equal(layoutPatch.pages[0].slots[60].status, 'skipped');
+assert.equal(layoutPatch.pages[0].slots[61].status, 'filled');
+assert.equal(layoutPatch.pages[0].slots[63].status, 'filled');
+assert.equal(layoutPatch.pages[1].slots[0].status, 'filled');
+assert.equal(layoutPatch.pages[1].slots[4].status, 'filled');
+assert.equal(layoutPatch.pages[1].slots[5].status, 'empty');
+
+// 4b. Test Start New Strip break on multi-port Patch Panel (4 ports + break + 6 ports -> 2 strips)
+const breakPatchRows = [
+  ...Engine.generateSequence({ prefix: 'P01-', start: 1, count: 4, pad: 2, qty: 1 }),
+  { isBreak: true },
+  ...Engine.generateSequence({ prefix: 'P02-', start: 1, count: 6, pad: 2, qty: 1 }),
+];
+const breakPatchLayout = Engine.buildSheetPages(revPatch, breakPatchRows, 1);
+assert.equal(breakPatchLayout.totalPhysicalLabels, 2);
+assert.equal(breakPatchLayout.pages[0].slots[0].content.ports.length, 4);
+assert.equal(breakPatchLayout.pages[0].slots[1].content.ports.length, 6);
+assert.equal(breakPatchLayout.pages[0].slots[1].content.ports[0].line1, 'P02-01');
+assert.deepEqual(breakPatchLayout.rowPlacements[0][0], { page: 1, slot: 1, row: 1, col: 1, port: 1 });
+assert.deepEqual(breakPatchLayout.rowPlacements[3][0], { page: 1, slot: 1, row: 1, col: 1, port: 4 });
+assert.deepEqual(breakPatchLayout.rowPlacements[5][0], { page: 1, slot: 2, row: 1, col: 2, port: 1 });
+
+// 4c. Test Start New Strip / Row break on multi-column Cable Wraps (5 wraps + break + 4 wraps on 8-col sheet)
+const wrapForBreak = Engine.BUILTIN_TEMPLATES.find((t) => t.id === 'ax101555'); // 8 cols x 6 rows
+const breakWrapRows = [
+  ...Engine.generateSequence({ prefix: 'CAB-', start: 1, count: 5, pad: 2, qty: 1 }),
+  { isBreak: true },
+  ...Engine.generateSequence({ prefix: 'FIB-', start: 1, count: 4, pad: 2, qty: 1 }),
+];
+const breakWrapLayout = Engine.buildSheetPages(wrapForBreak, breakWrapRows, 1);
+assert.equal(breakWrapLayout.pages[0].slots[4].status, 'filled'); // Row 1 Col 5
+assert.equal(breakWrapLayout.pages[0].slots[5].status, 'empty');  // Row 1 Col 6 blank
+assert.equal(breakWrapLayout.pages[0].slots[7].status, 'empty');  // Row 1 Col 8 blank
+assert.equal(breakWrapLayout.pages[0].slots[8].status, 'filled'); // Row 2 Col 1
+assert.equal(breakWrapLayout.pages[0].slots[8].content.ports[0].line1, 'FIB-01');
+assert.equal(breakWrapLayout.rowPlacements[6][0].slot, 9);
+
+// 4d. Test blank lines pasted from Excel/CSV becoming blank ports (P1, P2, P3, 7 blanks, P11, P12)
+const sparsePaste = 'P1\nP2\nP3\n\n\n\n\n\n\n\nP11\nP12\n';
+const sparseRows = Engine.parseSpreadsheetPaste(sparsePaste, 1);
+assert.equal(sparseRows.length, 12);
+assert.equal(sparseRows[0].line1, 'P1');
+assert.equal(sparseRows[2].line1, 'P3');
+assert.equal(sparseRows[3].isBlank, true);
+assert.equal(sparseRows[9].isBlank, true);
+assert.equal(sparseRows[10].line1, 'P11');
+assert.equal(sparseRows[11].line1, 'P12');
+
+// On a 6-port patch panel strip: Strip 1 = [P1, P2, P3, blank, blank, blank], Strip 2 = [blank, blank, blank, blank, P11, P12]
+const sparse6 = Engine.buildSheetPages(revPatch, sparseRows, 1);
+assert.equal(sparse6.totalItems, 5);
+assert.equal(sparse6.totalPhysicalLabels, 2);
+assert.equal(sparse6.pages[0].slots[0].status, 'filled');
+assert.equal(sparse6.pages[0].slots[1].status, 'filled');
+assert.deepEqual(sparse6.rowPlacements[0][0], { page: 1, slot: 1, row: 1, col: 1, port: 1 });
+assert.deepEqual(sparse6.rowPlacements[3][0], { page: 1, slot: 1, row: 1, col: 1, port: 4 });
+assert.deepEqual(sparse6.rowPlacements[10][0], { page: 1, slot: 2, row: 1, col: 2, port: 5 });
+assert.deepEqual(sparse6.rowPlacements[11][0], { page: 1, slot: 2, row: 1, col: 2, port: 6 });
+
+// On a 12-port patch panel strip: Strip 1 = [P1, P2, P3, 7 blanks, P11, P12]
+const patch12 = Object.assign({}, revPatch, { portsPerStrip: 12 });
+const sparse12 = Engine.buildSheetPages(patch12, sparseRows, 1);
+assert.equal(sparse12.totalItems, 5);
+assert.equal(sparse12.totalPhysicalLabels, 1);
+assert.deepEqual(sparse12.rowPlacements[10][0], { page: 1, slot: 1, row: 1, col: 1, port: 11 });
+assert.deepEqual(sparse12.rowPlacements[11][0], { page: 1, slot: 1, row: 1, col: 1, port: 12 });
+
+// Test keepBlankLines: false skips blank lines, and Excel 2-column blank row ("\t") keeps blank port
+const strippedRows = Engine.parseSpreadsheetPaste(sparsePaste, 1, { keepBlankLines: false });
+assert.equal(strippedRows.length, 5);
+const tsvBlankRow = Engine.parseSpreadsheetPaste('P1\tRM1\n\t\nP3\tRM3\n', 1);
+assert.equal(tsvBlankRow.length, 3);
+assert.equal(tsvBlankRow[1].isBlank, true);
+
+console.log('  OK: Multi-page slot pagination, partial-sheet start slot, strip breaks, blank ports, and rowPlacements.');
+
+// 5. Verify generated PDF byte-accurate xref table, MediaBox, and calibration offsets
+function assertValidPdf(pdfStr, expectedPages, expectedMediaBox) {
+  assert.ok(pdfStr.startsWith('%PDF-1.4\n'), 'PDF must start with %PDF-1.4');
+  assert.ok(pdfStr.trimEnd().endsWith('%%EOF'), 'PDF must end with %%EOF');
+
+  const startxrefMatch = pdfStr.match(/startxref\n(\d+)\n%%EOF/);
+  assert.ok(startxrefMatch, 'Missing startxref');
+  const startxref = parseInt(startxrefMatch[1], 10);
+  const buf = Buffer.from(pdfStr, 'utf8');
+  assert.equal(buf.subarray(startxref, startxref + 4).toString('utf8'), 'xref', 'startxref offset must point exactly to xref');
+
+  const xrefSection = pdfStr.slice(startxref);
+  const entryMatches = [...xrefSection.matchAll(/^(\d{10}) 00000 n $/gm)];
+  assert.ok(entryMatches.length >= 6, 'Expected at least 6 PDF objects in xref');
+  for (let i = 0; i < entryMatches.length; i++) {
+    const offset = parseInt(entryMatches[i][1], 10);
+    const expectedPrefix = `${i + 1} 0 obj\n`;
+    assert.equal(
+      buf.subarray(offset, offset + expectedPrefix.length).toString('utf8'),
+      expectedPrefix,
+      `Object ${i + 1} xref offset ${offset} mismatch`
+    );
+  }
+
+  const countMatch = pdfStr.match(/\/Count (\d+)/);
+  assert.equal(parseInt(countMatch[1], 10), expectedPages, `Expected ${expectedPages} pages in PDF`);
+  const mb = expectedMediaBox || '[0 0 612.000 792.000]';
+  assert.ok(pdfStr.includes(`/MediaBox ${mb}`), `Expected MediaBox ${mb}`);
+}
+
+const pdfPatch = Engine.generateLabelsPdf(revPatch, numSeq, {
+  startSlot: 62,
+  offsetXMm: 1.5,
+  offsetYMm: -0.75,
+  showOutlines: true,
+});
+assertValidPdf(pdfPatch, 2);
+assert.ok(pdfPatch.includes('(IDF1-P01-001-A)'), 'PDF stream must contain first label ID');
+assert.ok(pdfPatch.includes('(IDF1-P01-024-A)'), 'PDF stream must contain last label ID');
+
+const wrapTpl = Engine.BUILTIN_TEMPLATES.find((t) => t.id === 'ax101555');
+const pdfWrap = Engine.generateLabelsPdf(wrapTpl, numSeq.slice(0, 6), {
+  wrapRepeat: 'auto',
+  fontFamily: 'mono',
+  bold: true,
+});
+assertValidPdf(pdfWrap, 1);
+
+const pdfCal = Engine.generateCalibrationPdf(revPatch, { offsetXMm: 0.5, offsetYMm: -0.5 });
+assertValidPdf(pdfCal, 1);
+assert.ok(pdfCal.includes('CABLEMARK 1:1 PRINTER CALIBRATION SHEET'));
+
+// 6. Verify BIX pair tick geometry (Dual-Row 12-cable & Single-Row 6-cable) & BIX vector PDF output
+const bix12Tpl = Engine.BUILTIN_TEMPLATES.find((t) => t.id === 'ax101533-12port');
+assert.ok(bix12Tpl, 'BIX Dual-Row 12-cable preset must exist');
+assert.equal(bix12Tpl.labelHeightMm, 15.8, 'BIX strip height should match Belden PD534329 (15.8 mm)');
+assert.equal(bix12Tpl.gapYMm, 0, 'BIX perforated strips should be 0 mm butt-cut pitch');
+const geo12 = Engine.computeBixGeometry(bix12Tpl, {
+  rowsPerStrip: 2,
+  totalPairs: 24,
+  groupPairs: 4,
+  tickPosition: 'both',
+  showPairTicks: true,
+  showPairNumbers: false,
+  showGroupDividers: false,
+  insetMm: 7.8,
+});
+assert.equal(geo12.rowsPerStrip, 2);
+assert.equal(geo12.colsPerRow, 6);
+assert.equal(geo12.cellCount, 12);
+assert.equal(geo12.sparePairs, 0);
+assert.equal(geo12.ticks.length, 25);
+assert.ok(Math.abs(geo12.pairPitchMm - 6.35) < 0.01, `Expected 6.35 mm pitch, got ${geo12.pairPitchMm}`);
+assert.equal(geo12.cells[0].rowIndex, 0);
+assert.equal(geo12.cells[5].rowIndex, 0);
+assert.equal(geo12.cells[6].rowIndex, 1);
+assert.equal(geo12.cells[11].rowIndex, 1);
+assert.ok(geo12.cells[0].yMm + geo12.cells[0].hMm < geo12.centerLineYMm, 'Top row must sit strictly above center divider');
+assert.ok(geo12.cells[6].yMm > geo12.centerLineYMm, 'Bottom row must sit strictly below center divider');
+
+const bix4Tpl = Engine.BUILTIN_TEMPLATES.find((t) => t.id === 'ax101533-4pair');
+assert.ok(bix4Tpl, 'BIX Single-Row 4-pair preset must exist');
+const geo4 = Engine.computeBixGeometry(bix4Tpl, {
+  rowsPerStrip: 1,
+  totalPairs: 25,
+  groupPairs: 4,
+  tickPosition: 'both',
+  showPairTicks: true,
+  showPairNumbers: true,
+  showGroupDividers: true,
+  insetMm: 4.6,
+});
+assert.equal(geo4.cellCount, 6);
+assert.equal(geo4.sparePairs, 1);
+assert.equal(geo4.ticks.length, 26);
+assert.equal(geo4.pairCenters.length, 25);
+assert.ok(Math.abs(geo4.pairPitchMm - 6.352) < 0.01, `Expected ~6.35 mm pair pitch, got ${geo4.pairPitchMm}`);
+assert.equal(geo4.cells[0].startPair, 1);
+assert.equal(geo4.cells[0].endPair, 4);
+assert.equal(geo4.cells[5].startPair, 21);
+assert.equal(geo4.cells[5].endPair, 24);
+assert.ok(geo4.textArea.yOffsetMm >= 3.5 && geo4.textArea.hMm >= 7.0);
+
+const geo1Pr = Engine.computeBixGeometry(bix4Tpl, { rowsPerStrip: 1, totalPairs: 25, groupPairs: 1 });
+assert.equal(geo1Pr.cellCount, 25);
+assert.equal(geo1Pr.majorStep, 5);
+
+const bix12Rows = Engine.generateSequence({ prefix: 'J15.30-', start: 1, count: 12, pad: 2, qty: 1 });
+const pdfBix = Engine.generateLabelsPdf(bix12Tpl, bix12Rows, {
+  bixColorId: 'white',
+  printBixFill: false,
+  fontFamily: 'roboto_cond',
+  bold: true,
+  bix: {
+    rowsPerStrip: 2,
+    totalPairs: 24,
+    groupPairs: 4,
+    tickPosition: 'both',
+    showPairTicks: true,
+    showPairNumbers: true,
+    showGroupDividers: false,
+    insetMm: 7.8,
+  },
+});
+assertValidPdf(pdfBix, 1);
+assert.ok(pdfBix.includes('(J15.30-01)'), 'BIX Dual-Row PDF must include first top-row cable ID');
+assert.ok(pdfBix.includes('(J15.30-06)'), 'BIX Dual-Row PDF must include last top-row cable ID');
+assert.ok(pdfBix.includes('(J15.30-07)'), 'BIX Dual-Row PDF must include first bottom-row cable ID');
+assert.ok(pdfBix.includes('(J15.30-12)'), 'BIX Dual-Row PDF must include 12th cable ID');
+assert.ok(pdfBix.includes('(24) Tj'), 'BIX PDF with pair numbers enabled must include pair 24');
+assert.ok(pdfBix.includes('/Subtype /TrueType'), 'Embedded open-source font PDF must embed TrueType font');
+assert.ok(pdfBix.includes('CBLMRK+RobotoCondensed-Bold'), 'BIX PDF must embed RobotoCondensed-Bold');
+console.log('  OK: BIX Dual-Row 12-cable & Single-Row 25-pair tick geometry, center line, and vector PDF verified!');
+
+// 7. Verify all FONT_CATALOG fonts, embedded TrueType PDF generation, font size cap/manual mode, and updated Belden layouts
+assert.ok(Engine.FONT_CATALOG.length >= 9, 'Expected at least 9 fonts in FONT_CATALOG');
+const faceCss = Engine.buildFontFaceCss();
+for (const cssName of ['CMRoboto', 'CMRobotoCond', 'CMOpenSans', 'CMDejaVuSans', 'CMJetBrainsMono', 'CMDejaVuSerif']) {
+  assert.ok(faceCss.includes(`'${cssName}'`), `buildFontFaceCss missing @font-face for ${cssName}`);
+}
+for (const f of Engine.FONT_CATALOG) {
+  for (const bold of [false, true]) {
+    const spec = Engine.getFontSpec(f.id, bold);
+    const w = Engine.measureTextWidthPt('IDF1-P01-01', spec.pdfFontKey, 10);
+    assert.ok(w > 20 && w < 120, `Unexpected measured width ${w} for ${f.id} bold=${bold}`);
+  }
+}
+
+const pdfRoboto = Engine.generateLabelsPdf(revPatch, numSeq.slice(0, 12), {
+  fontFamily: 'roboto',
+  bold: true,
+  autoFit: false,
+  fontSizePt: 7.5,
+  showOutlines: true,
+});
+assertValidPdf(pdfRoboto, 1);
+assert.ok(pdfRoboto.includes('/Subtype /TrueType'), 'Roboto PDF must include /Subtype /TrueType');
+assert.ok(pdfRoboto.includes('/FontFile2'), 'Roboto PDF must include /FontFile2');
+assert.ok(pdfRoboto.includes('/Filter /ASCII85Decode'), 'Roboto PDF must include ASCII85Decode stream');
+assert.ok(pdfRoboto.includes('CBLMRK+Roboto-Bold'), 'Roboto PDF must name embedded font CBLMRK+Roboto-Bold');
+assert.ok(pdfRoboto.includes('/F7 7.50 Tf'), 'Manual fontSizePt 7.5 must emit /F7 7.50 Tf');
+
+const pdfJetBrains = Engine.generateLabelsPdf(revPatch, [{ line1: 'P1', line2: '', qty: 1 }], {
+  fontFamily: 'jetbrains',
+  bold: false,
+  autoFit: true,
+  maxFontSizePt: 6.0,
+});
+assertValidPdf(pdfJetBrains, 1);
+assert.ok(pdfJetBrains.includes('CBLMRK+JetBrainsMono'), 'JetBrains PDF must embed JetBrainsMono');
+assert.ok(pdfJetBrains.includes('/F7 6.00 Tf'), 'maxFontSizePt 6.0 must cap auto-fit size to 6.00 pt');
+
+const pdfSerif = Engine.generateLabelsPdf(revPatch, numSeq.slice(0, 6), {
+  fontFamily: 'serif',
+  bold: true,
+});
+assertValidPdf(pdfSerif, 1);
+assert.ok(pdfSerif.includes('/F6 '), 'Standard serif bold must use /F6 (Times-Bold)');
+
+const ax107712 = Engine.BUILTIN_TEMPLATES.find((t) => t.id === 'ax107712');
+assert.equal(ax107712.cols * ax107712.rows, 144, 'AX107712 must be 144/sheet per Belden PB00175');
+const ax107713 = Engine.BUILTIN_TEMPLATES.find((t) => t.id === 'ax107713');
+assert.equal(ax107713.labelWidthMm, 55.0);
+assert.equal(ax107713.labelHeightMm, 22.0);
+const ax103275 = Engine.BUILTIN_TEMPLATES.find((t) => t.id === 'ax103275');
+assert.equal(ax103275.sheetSize, 'letter_landscape', 'AX103275 (216.6 mm wide) must use US Letter Landscape');
+const pdfLandscape = Engine.generateLabelsPdf(ax103275, numSeq.slice(0, 12), { fontFamily: 'opensans', bold: true });
+assertValidPdf(pdfLandscape, 1, '[0 0 792.000 612.000]');
+console.log('  OK: Open-source TrueType PDF embedding, font size controls, landscape sheet, and Belden datasheet updates verified!');
+
+// Save test PDFs to scratch for optional inspection
+const outDir = path.join(__dirname, 'out');
+fs.mkdirSync(outDir, { recursive: true });
+fs.writeFileSync(path.join(outDir, 'sample-patch.pdf'), pdfPatch, 'utf8');
+fs.writeFileSync(path.join(outDir, 'sample-calibration.pdf'), pdfCal, 'utf8');
+fs.writeFileSync(path.join(outDir, 'sample-bix.pdf'), pdfBix, 'utf8');
+fs.writeFileSync(path.join(outDir, 'sample-roboto.pdf'), pdfRoboto, 'utf8');
+fs.writeFileSync(path.join(outDir, 'sample-landscape.pdf'), pdfLandscape, 'utf8');
+
+console.log('  OK: 1:1 Vector PDF 1.4 byte-offset xref, MediaBox, wrap & calibration PDFs verified!');
+console.log('ALL TESTS PASSED.');
