@@ -340,6 +340,35 @@ const pdfLandscape = Engine.generateLabelsPdf(ax103275, numSeq.slice(0, 12), { f
 assertValidPdf(pdfLandscape, 1, '[0 0 792.000 612.000]');
 console.log('  OK: Open-source TrueType PDF embedding, font size controls, landscape sheet, and Belden datasheet updates verified!');
 
+// 8. Verify CableMark Studio Pro top-of-sheet vector logo header fits cleanly above Row 1 on EVERY template
+for (const tpl of [...Engine.BUILTIN_TEMPLATES, ...Engine.EXTRA_LABELFLEX_PRESETS]) {
+  const sheet = Engine.SHEET_SIZES[tpl.sheetSize];
+  const m = Engine.computeSheetHeaderMetrics(tpl, sheet);
+  assert.ok(m, `Header metrics must be computed for ${tpl.partNo}`);
+  assert.ok(m.ruleY < tpl.marginTopMm - 1.0, `Header ruleY (${m.ruleY}) must stay cleanly above Row 1 marginTop (${tpl.marginTopMm}) on ${tpl.partNo}`);
+  assert.ok(m.leftX >= 8.0 && m.rightX <= sheet.widthMm - 8.0, `Header must stay within 8 mm horizontal safe margin on ${tpl.partNo}`);
+}
+assert.ok(pdfRoboto.includes('(Cable) Tj') && pdfRoboto.includes('(Mark) Tj') && pdfRoboto.includes('(PRO) Tj'), 'Label PDF must include CableMark Studio Pro header by default');
+assert.ok(pdfCal.includes('(Cable) Tj') && pdfCal.includes('(PRO) Tj'), 'Calibration PDF must include CableMark Studio Pro header');
+
+const pdfNoHeader = Engine.generateLabelsPdf(revPatch, numSeq.slice(0, 6), { showSheetHeader: false });
+assertValidPdf(pdfNoHeader, 1);
+assert.ok(!pdfNoHeader.includes('(STRUCTURED CABLING LABEL SYSTEM'), 'showSheetHeader: false must omit sheet header');
+
+const pdfWrapTitled = Engine.generateLabelsPdf(wrapTpl, numSeq.slice(0, 8), {
+  fontFamily: 'roboto',
+  bold: true,
+  showOutlines: true,
+  showSheetHeader: true,
+  headerColorMode: 'mono',
+  sheetTitle: 'BLDG A - IDF-1 TRUNK WRAPS',
+});
+assertValidPdf(pdfWrapTitled, 1);
+assert.ok(pdfWrapTitled.includes('BLDG A - IDF-1 TRUNK WRAPS'), 'Custom sheet title must appear in header');
+const hdrSvg = Engine.buildSheetHeaderSvg(revPatch, Engine.SHEET_SIZES.letter, 1, 2, { showSheetHeader: true, sheetTitle: 'CORE-1' });
+assert.ok(hdrSvg.includes('>PRO<') && hdrSvg.includes('CORE-1'), 'SVG sheet header must render PRO lockup and title');
+console.log('  OK: CableMark Studio Pro vector logo & top-of-sheet header verified across all 32 layouts!');
+
 // Save test PDFs to scratch for optional inspection
 const outDir = path.join(__dirname, 'out');
 fs.mkdirSync(outDir, { recursive: true });
@@ -348,6 +377,7 @@ fs.writeFileSync(path.join(outDir, 'sample-calibration.pdf'), pdfCal, 'utf8');
 fs.writeFileSync(path.join(outDir, 'sample-bix.pdf'), pdfBix, 'utf8');
 fs.writeFileSync(path.join(outDir, 'sample-roboto.pdf'), pdfRoboto, 'utf8');
 fs.writeFileSync(path.join(outDir, 'sample-landscape.pdf'), pdfLandscape, 'utf8');
+fs.writeFileSync(path.join(outDir, 'sample-wrap-mono.pdf'), pdfWrapTitled, 'utf8');
 
 console.log('  OK: 1:1 Vector PDF 1.4 byte-offset xref, MediaBox, wrap & calibration PDFs verified!');
 console.log('ALL TESTS PASSED.');

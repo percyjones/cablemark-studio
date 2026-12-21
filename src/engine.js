@@ -1461,6 +1461,377 @@
     };
   }
 
+  function pdfRoundedRectPath(x, y, w, h, r) {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    if (rad <= 0.001) {
+      return `${x.toFixed(3)} ${y.toFixed(3)} ${w.toFixed(3)} ${h.toFixed(3)} re`;
+    }
+    const k = rad * 0.55228475;
+    return [
+      `${(x + rad).toFixed(3)} ${y.toFixed(3)} m`,
+      `${(x + w - rad).toFixed(3)} ${y.toFixed(3)} l`,
+      `${(x + w - rad + k).toFixed(3)} ${y.toFixed(3)} ${(x + w).toFixed(3)} ${(y + rad - k).toFixed(3)} ${(x + w).toFixed(3)} ${(y + rad).toFixed(3)} c`,
+      `${(x + w).toFixed(3)} ${(y + h - rad).toFixed(3)} l`,
+      `${(x + w).toFixed(3)} ${(y + h - rad + k).toFixed(3)} ${(x + w - rad + k).toFixed(3)} ${(y + h).toFixed(3)} ${(x + w - rad).toFixed(3)} ${(y + h).toFixed(3)} c`,
+      `${(x + rad).toFixed(3)} ${(y + h).toFixed(3)} l`,
+      `${(x + rad - k).toFixed(3)} ${(y + h).toFixed(3)} ${x.toFixed(3)} ${(y + h - rad + k).toFixed(3)} ${x.toFixed(3)} ${(y + h - rad).toFixed(3)} c`,
+      `${x.toFixed(3)} ${(y + rad).toFixed(3)} l`,
+      `${x.toFixed(3)} ${(y + rad - k).toFixed(3)} ${(x + rad - k).toFixed(3)} ${y.toFixed(3)} ${(x + rad).toFixed(3)} ${y.toFixed(3)} c`,
+    ].join(' ');
+  }
+
+  function truncateToWidthMm(text, fontKey, fontPt, maxMm) {
+    const clean = sanitizePdfText(text || '');
+    if (!clean) return '';
+    if (measureTextWidthPt(clean, fontKey, fontPt) / MM_TO_PT <= maxMm) return clean;
+    let lo = 0;
+    let hi = clean.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const cand = clean.slice(0, mid).trimEnd() + '...';
+      if (measureTextWidthPt(cand, fontKey, fontPt) / MM_TO_PT <= maxMm) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo > 2 ? clean.slice(0, lo).trimEnd() + '...' : clean.slice(0, 3);
+  }
+
+  function getBrandPalette(mode) {
+    if (mode === 'mono') {
+      return {
+        badgeHex: '#111827',   badgeRgb: '0.07 0.07 0.07',
+        cableHex: '#94A3B8',   cableRgb: '0.58 0.60 0.64',
+        collarHex: '#FFFFFF',  collarRgb: '1.00 1.00 1.00',
+        foldHex: '#CBD5E1',    foldRgb: '0.78 0.80 0.84',
+        inkHex: '#111827',     inkRgb: '0.07 0.07 0.07',
+        accentHex: '#374151',  accentRgb: '0.22 0.24 0.27',
+        mutedHex: '#4B5563',   mutedRgb: '0.32 0.34 0.38',
+        subHex: '#6B7280',     subRgb: '0.42 0.44 0.48',
+        ruleHex: '#CBD5E1',    ruleRgb: '0.78 0.80 0.84',
+        pillHex: '#111827',    pillRgb: '0.07 0.07 0.07',
+        pillTxtHex: '#FFFFFF', pillTxtRgb: '1.00 1.00 1.00',
+      };
+    }
+    return {
+      badgeHex: '#0F172A',   badgeRgb: '0.059 0.090 0.165',
+      cableHex: '#FFFFFF',   cableRgb: '1.000 1.000 1.000',
+      collarHex: '#F59E0B',  collarRgb: '0.961 0.620 0.043',
+      foldHex: '#B45309',    foldRgb: '0.706 0.325 0.035',
+      inkHex: '#0F172A',     inkRgb: '0.059 0.090 0.165',
+      accentHex: '#D97706',  accentRgb: '0.851 0.467 0.024',
+      mutedHex: '#475569',   mutedRgb: '0.278 0.333 0.412',
+      subHex: '#64748B',     subRgb: '0.392 0.455 0.545',
+      ruleHex: '#CBD5E1',    ruleRgb: '0.796 0.835 0.882',
+      pillHex: '#0F172A',    pillRgb: '0.059 0.090 0.165',
+      pillTxtHex: '#FBBF24', pillTxtRgb: '0.984 0.749 0.141',
+    };
+  }
+
+  /**
+   * Compute safe top-of-sheet header geometry so the CableMark Studio Pro logo
+   * always sits cleanly inside the top margin and never collides with Row 1 labels.
+   */
+  function computeSheetHeaderMetrics(template, sheet) {
+    const mt = Number(template && template.marginTopMm) || 0;
+    if (mt < 7.0) return null;
+
+    let topY;
+    let bannerH;
+    if (mt >= 18.0) {
+      bannerH = 9.4;
+      topY = Math.min(7.8, Math.max(4.5, (mt - bannerH - 3.6) * 0.5));
+    } else if (mt >= 12.0) {
+      topY = 3.0;
+      bannerH = Math.min(7.8, mt - 4.8);
+    } else {
+      topY = 1.8;
+      bannerH = Math.max(4.2, mt - 2.8);
+    }
+
+    const ruleY = topY + bannerH;
+    const ml = Number(template && template.marginLeftMm) || 10;
+    const leftX = Math.max(8.0, Math.min(ml, 18.0));
+    const rightX = sheet.widthMm - leftX;
+    const spanW = rightX - leftX;
+
+    const emblemH = Math.min(7.4, bannerH * 0.78);
+    const emblemY = topY + (bannerH - 1.3 - emblemH) / 2;
+    const brandX = leftX + emblemH + Math.max(1.8, emblemH * 0.30);
+
+    const titlePt = Math.min(11.4, Math.max(8.0, emblemH * 1.48));
+    const studioPt = titlePt * 0.70;
+    const proPt = titlePt * 0.54;
+    const tagPt = Math.min(5.2, Math.max(4.2, titlePt * 0.46));
+
+    const wCable = measureTextWidthPt('Cable', 'Helvetica-Bold', titlePt) / MM_TO_PT;
+    const wMark = measureTextWidthPt('Mark', 'Helvetica-Bold', titlePt) / MM_TO_PT;
+    const wStudio = measureTextWidthPt('STUDIO', 'Helvetica', studioPt) / MM_TO_PT;
+    const wProTxt = measureTextWidthPt('PRO', 'Helvetica-Bold', proPt) / MM_TO_PT;
+
+    const xCable = brandX;
+    const xMark = xCable + wCable;
+    const xStudio = xMark + wMark + Math.max(1.3, titlePt * 0.14);
+    const proPadX = Math.max(1.15, proPt * 0.25);
+    const proPillW = wProTxt + proPadX * 2;
+    const proPillH = Math.max(2.5, (titlePt * 0.86) / MM_TO_PT);
+    const proPillX = xStudio + wStudio + Math.max(1.2, titlePt * 0.13);
+
+    const showTagline = bannerH >= 6.4;
+    const titleCapMm = (titlePt * 0.718) / MM_TO_PT;
+    const titleBaseY = showTagline
+      ? emblemY + emblemH * 0.56
+      : emblemY + (emblemH + titleCapMm) / 2;
+    const proPillY = titleBaseY - titleCapMm - (proPillH - titleCapMm) / 2;
+    const proTxtCapMm = (proPt * 0.718) / MM_TO_PT;
+    const proBaseY = proPillY + (proPillH + proTxtCapMm) / 2;
+    const tagBaseY = emblemY + emblemH * 0.96;
+
+    const logoEndX = proPillX + proPillW;
+    const maxRightW = Math.max(22, rightX - logoEndX - 6.0);
+    const metaTopPt = Math.min(7.4, Math.max(6.0, titlePt * 0.67));
+    const metaBotPt = Math.min(5.6, Math.max(4.6, titlePt * 0.51));
+    const accentRuleEndX = Math.min(rightX, Math.max(logoEndX + 2.0, leftX + 46.0));
+
+    return {
+      topY,
+      bannerH,
+      ruleY,
+      leftX,
+      rightX,
+      spanW,
+      emblemH,
+      emblemY,
+      titlePt,
+      studioPt,
+      proPt,
+      tagPt,
+      xCable,
+      xMark,
+      xStudio,
+      proPillX,
+      proPillY,
+      proPillW,
+      proPillH,
+      titleBaseY,
+      proBaseY,
+      tagBaseY,
+      showTagline,
+      logoEndX,
+      maxRightW,
+      metaTopPt,
+      metaBotPt,
+      accentRuleEndX,
+    };
+  }
+
+  /**
+   * Render the geometric CableMark Studio Pro emblem as inline SVG primitives
+   * inside a 24x24 unit space scaled cleanly to (x, y, size).
+   */
+  function buildBrandEmblemSvgGroup(x, y, size, colorMode) {
+    const p = getBrandPalette(colorMode);
+    const s = size / 24;
+    const tx = (u) => (x + u * s).toFixed(3);
+    const ty = (v) => (y + v * s).toFixed(3);
+    const ts = (d) => (d * s).toFixed(3);
+
+    const collarPts = [
+      `${tx(6.8)},${ty(3.4)}`,
+      `${tx(14.4)},${ty(3.4)}`,
+      `${tx(17.2)},${ty(6.2)}`,
+      `${tx(17.2)},${ty(20.6)}`,
+      `${tx(6.8)},${ty(20.6)}`,
+    ].join(' ');
+    const foldPts = [
+      `${tx(14.4)},${ty(3.4)}`,
+      `${tx(14.4)},${ty(6.2)}`,
+      `${tx(17.2)},${ty(6.2)}`,
+    ].join(' ');
+
+    return [
+      `<rect x="${tx(0)}" y="${ty(0)}" width="${ts(24)}" height="${ts(24)}" rx="${ts(4.6)}" fill="${p.badgeHex}" />`,
+      // Twin structured cable tracks + strain-relief boots + connector contact tips
+      `<rect x="${tx(2.2)}" y="${ty(7.5)}" width="${ts(19.6)}" height="${ts(2.1)}" rx="${ts(0.85)}" fill="${p.cableHex}" />`,
+      `<rect x="${tx(2.2)}" y="${ty(14.4)}" width="${ts(19.6)}" height="${ts(2.1)}" rx="${ts(0.85)}" fill="${p.cableHex}" />`,
+      `<rect x="${tx(2.2)}" y="${ty(7.0)}" width="${ts(1.9)}" height="${ts(3.1)}" rx="${ts(0.5)}" fill="${p.cableHex}" />`,
+      `<rect x="${tx(2.2)}" y="${ty(13.9)}" width="${ts(1.9)}" height="${ts(3.1)}" rx="${ts(0.5)}" fill="${p.cableHex}" />`,
+      `<rect x="${tx(19.5)}" y="${ty(6.8)}" width="${ts(2.3)}" height="${ts(3.5)}" rx="${ts(0.55)}" fill="${p.cableHex}" />`,
+      `<rect x="${tx(19.5)}" y="${ty(13.7)}" width="${ts(2.3)}" height="${ts(3.5)}" rx="${ts(0.55)}" fill="${p.cableHex}" />`,
+      // Center chamfered cable-label sleeve tag + peel corner
+      `<polygon points="${collarPts}" fill="${p.collarHex}" />`,
+      `<polygon points="${foldPts}" fill="${p.foldHex}" />`,
+      // Etched label ID print bars + micro BIX pair ticks
+      `<rect x="${tx(8.6)}" y="${ty(8.0)}" width="${ts(5.1)}" height="${ts(1.55)}" rx="${ts(0.45)}" fill="${p.badgeHex}" />`,
+      `<rect x="${tx(8.6)}" y="${ty(11.15)}" width="${ts(6.7)}" height="${ts(1.55)}" rx="${ts(0.45)}" fill="${p.badgeHex}" />`,
+      `<rect x="${tx(8.6)}" y="${ty(14.3)}" width="${ts(4.2)}" height="${ts(1.55)}" rx="${ts(0.45)}" fill="${p.badgeHex}" />`,
+      `<rect x="${tx(8.7)}" y="${ty(18.0)}" width="${ts(0.7)}" height="${ts(1.4)}" rx="${ts(0.2)}" fill="${p.badgeHex}" />`,
+      `<rect x="${tx(10.6)}" y="${ty(18.0)}" width="${ts(0.7)}" height="${ts(1.4)}" rx="${ts(0.2)}" fill="${p.badgeHex}" />`,
+      `<rect x="${tx(12.5)}" y="${ty(18.0)}" width="${ts(0.7)}" height="${ts(1.4)}" rx="${ts(0.2)}" fill="${p.badgeHex}" />`,
+      `<rect x="${tx(14.4)}" y="${ty(18.0)}" width="${ts(0.7)}" height="${ts(1.4)}" rx="${ts(0.2)}" fill="${p.badgeHex}" />`,
+    ].join('');
+  }
+
+  /**
+   * Standalone vector emblem SVG for UI header & brand exports
+   */
+  function buildBrandEmblemSvg(sizePx, colorMode) {
+    const sz = Number(sizePx) || 32;
+    return `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" class="shrink-0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${buildBrandEmblemSvgGroup(0, 0, 24, colorMode || 'color')}</svg>`;
+  }
+
+  /**
+   * Build the top-of-sheet CableMark Studio Pro SVG header in millimeter coordinates
+   * matching the exported 1:1 PDF header geometry.
+   */
+  function buildSheetHeaderSvg(template, sheet, pageNum, totalPages, options) {
+    const opts = options || {};
+    if (opts.showSheetHeader === false) return '';
+    const m = computeSheetHeaderMetrics(template, sheet);
+    if (!m) return '';
+
+    const p = getBrandPalette(opts.headerColorMode || 'color');
+    const ox = Number(opts.offsetXMm || 0);
+    const oy = Number(opts.offsetYMm || 0);
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const hdrFont = 'Helvetica, Arial, ui-sans-serif, system-ui, sans-serif';
+
+    const customTitle = opts.sheetTitle ? String(opts.sheetTitle).trim() : '';
+    const rawMetaTop = customTitle
+      ? `${customTitle}  |  ${template.partNo}`
+      : `${template.partNo}  |  ${template.name}`;
+    const metaTop = truncateToWidthMm(rawMetaTop, 'Helvetica-Bold', m.metaTopPt, m.maxRightW);
+
+    const perSheet = (template.cols || 1) * (template.rows || 1);
+    const rawMetaBot = `Sheet ${pageNum} of ${totalPages}  |  ${template.labelWidthMm}x${template.labelHeightMm} mm (${perSheet}/sheet)  |  Print 100%`;
+    const metaBot = truncateToWidthMm(rawMetaBot, 'Helvetica', m.metaBotPt, m.maxRightW);
+
+    const titleMm = m.titlePt / MM_TO_PT;
+    const studioMm = m.studioPt / MM_TO_PT;
+    const proMm = m.proPt / MM_TO_PT;
+    const tagMm = m.tagPt / MM_TO_PT;
+    const metaTopMm = m.metaTopPt / MM_TO_PT;
+    const metaBotMm = m.metaBotPt / MM_TO_PT;
+
+    const out = ['<g class="sheet-brand-header">'];
+    out.push(buildBrandEmblemSvgGroup(m.leftX + ox, m.emblemY + oy, m.emblemH, opts.headerColorMode || 'color'));
+
+    // Wordmark: CableMark STUDIO [PRO]
+    out.push(`<text x="${(m.xCable + ox).toFixed(2)}" y="${(m.titleBaseY + oy).toFixed(2)}" font-family="${hdrFont}" font-weight="700" font-size="${titleMm.toFixed(2)}" fill="${p.inkHex}">Cable</text>`);
+    out.push(`<text x="${(m.xMark + ox).toFixed(2)}" y="${(m.titleBaseY + oy).toFixed(2)}" font-family="${hdrFont}" font-weight="700" font-size="${titleMm.toFixed(2)}" fill="${p.accentHex}">Mark</text>`);
+    out.push(`<text x="${(m.xStudio + ox).toFixed(2)}" y="${(m.titleBaseY + oy).toFixed(2)}" font-family="${hdrFont}" font-weight="400" font-size="${studioMm.toFixed(2)}" fill="${p.mutedHex}">STUDIO</text>`);
+    out.push(`<rect x="${(m.proPillX + ox).toFixed(2)}" y="${(m.proPillY + oy).toFixed(2)}" width="${m.proPillW.toFixed(2)}" height="${m.proPillH.toFixed(2)}" rx="0.85" fill="${p.pillHex}" />`);
+    out.push(`<text x="${(m.proPillX + m.proPillW / 2 + ox).toFixed(2)}" y="${(m.proBaseY + oy).toFixed(2)}" text-anchor="middle" font-family="${hdrFont}" font-weight="700" font-size="${proMm.toFixed(2)}" fill="${p.pillTxtHex}">PRO</text>`);
+
+    if (m.showTagline) {
+      out.push(`<text x="${(m.xCable + ox).toFixed(2)}" y="${(m.tagBaseY + oy).toFixed(2)}" font-family="${hdrFont}" font-weight="400" font-size="${tagMm.toFixed(2)}" fill="${p.subHex}">STRUCTURED CABLING LABEL SYSTEM  |  1:1 VECTOR</text>`);
+    }
+
+    // Right metadata block
+    out.push(`<text x="${(m.rightX + ox).toFixed(2)}" y="${(m.titleBaseY + oy).toFixed(2)}" text-anchor="end" font-family="${hdrFont}" font-weight="700" font-size="${metaTopMm.toFixed(2)}" fill="${p.inkHex}">${esc(metaTop)}</text>`);
+    if (m.showTagline) {
+      out.push(`<text x="${(m.rightX + ox).toFixed(2)}" y="${(m.tagBaseY + oy).toFixed(2)}" text-anchor="end" font-family="${hdrFont}" font-weight="400" font-size="${metaBotMm.toFixed(2)}" fill="${p.subHex}">${esc(metaBot)}</text>`);
+    }
+
+    // Crisp bottom divider rule + brand accent bar
+    out.push(`<line x1="${(m.leftX + ox).toFixed(2)}" y1="${(m.ruleY + oy).toFixed(2)}" x2="${(m.rightX + ox).toFixed(2)}" y2="${(m.ruleY + oy).toFixed(2)}" stroke="${p.ruleHex}" stroke-width="0.22" />`);
+    out.push(`<line x1="${(m.leftX + ox).toFixed(2)}" y1="${(m.ruleY + oy).toFixed(2)}" x2="${(m.accentRuleEndX + ox).toFixed(2)}" y2="${(m.ruleY + oy).toFixed(2)}" stroke="${p.accentHex}" stroke-width="0.55" />`);
+    out.push('</g>');
+    return out.join('');
+  }
+
+  /**
+   * Build crisp native PDF 1.4 vector commands for the top-of-sheet CableMark Studio Pro header
+   */
+  function buildSheetHeaderPdfCmds(template, sheet, pageNum, totalPages, options) {
+    const opts = options || {};
+    if (opts.showSheetHeader === false) return [];
+    const m = computeSheetHeaderMetrics(template, sheet);
+    if (!m) return [];
+
+    const p = getBrandPalette(opts.headerColorMode || 'color');
+    const ox = Number(opts.offsetXMm || 0);
+    const oy = Number(opts.offsetYMm || 0);
+    const px = (xMm) => (xMm + ox) * MM_TO_PT;
+    const py = (yFromTopMm) => (sheet.heightMm - (yFromTopMm + oy)) * MM_TO_PT;
+    const s = (m.emblemH / 24) * MM_TO_PT;
+    const ex = px(m.leftX);
+    const eyTop = py(m.emblemY);
+    const uRect = (u, v, w, h, r) => pdfRoundedRectPath(ex + u * s, eyTop - (v + h) * s, w * s, h * s, (r || 0) * s);
+
+    const cmds = ['q'];
+
+    // 1. Emblem outer badge
+    cmds.push(`${p.badgeRgb} rg ${uRect(0, 0, 24, 24, 4.6)} f`);
+
+    // 2. Twin structured cable runs + boots + right contact terminals
+    cmds.push(`${p.cableRgb} rg`);
+    cmds.push(`${uRect(2.2, 7.5, 19.6, 2.1, 0.85)} f`);
+    cmds.push(`${uRect(2.2, 14.4, 19.6, 2.1, 0.85)} f`);
+    cmds.push(`${uRect(2.2, 7.0, 1.9, 3.1, 0.5)} f`);
+    cmds.push(`${uRect(2.2, 13.9, 1.9, 3.1, 0.5)} f`);
+    cmds.push(`${uRect(19.5, 6.8, 2.3, 3.5, 0.55)} f`);
+    cmds.push(`${uRect(19.5, 13.7, 2.3, 3.5, 0.55)} f`);
+
+    // 3. Center chamfered cable-label sleeve tag + peel corner
+    const pU = (u) => (ex + u * s).toFixed(3);
+    const pV = (v) => (eyTop - v * s).toFixed(3);
+    cmds.push(`${p.collarRgb} rg ${pU(6.8)} ${pV(3.4)} m ${pU(14.4)} ${pV(3.4)} l ${pU(17.2)} ${pV(6.2)} l ${pU(17.2)} ${pV(20.6)} l ${pU(6.8)} ${pV(20.6)} l h f`);
+    cmds.push(`${p.foldRgb} rg ${pU(14.4)} ${pV(3.4)} m ${pU(14.4)} ${pV(6.2)} l ${pU(17.2)} ${pV(6.2)} l h f`);
+
+    // 4. Etched cable-ID print bars + micro pair ticks inside collar
+    cmds.push(`${p.badgeRgb} rg`);
+    cmds.push(`${uRect(8.6, 8.0, 5.1, 1.55, 0.45)} f`);
+    cmds.push(`${uRect(8.6, 11.15, 6.7, 1.55, 0.45)} f`);
+    cmds.push(`${uRect(8.6, 14.3, 4.2, 1.55, 0.45)} f`);
+    cmds.push(`${uRect(8.7, 18.0, 0.7, 1.4, 0.2)} f`);
+    cmds.push(`${uRect(10.6, 18.0, 0.7, 1.4, 0.2)} f`);
+    cmds.push(`${uRect(12.5, 18.0, 0.7, 1.4, 0.2)} f`);
+    cmds.push(`${uRect(14.4, 18.0, 0.7, 1.4, 0.2)} f`);
+
+    // 5. Wordmark: CableMark STUDIO [PRO]
+    const titleY = py(m.titleBaseY);
+    cmds.push(`${p.inkRgb} rg BT /F2 ${m.titlePt.toFixed(2)} Tf 1 0 0 1 ${px(m.xCable).toFixed(3)} ${titleY.toFixed(3)} Tm (Cable) Tj ET`);
+    cmds.push(`${p.accentRgb} rg BT /F2 ${m.titlePt.toFixed(2)} Tf 1 0 0 1 ${px(m.xMark).toFixed(3)} ${titleY.toFixed(3)} Tm (Mark) Tj ET`);
+    cmds.push(`${p.mutedRgb} rg BT /F1 ${m.studioPt.toFixed(2)} Tf 1 0 0 1 ${px(m.xStudio).toFixed(3)} ${titleY.toFixed(3)} Tm (STUDIO) Tj ET`);
+
+    const pillPdfX = px(m.proPillX);
+    const pillPdfY = py(m.proPillY + m.proPillH);
+    const pillPdfW = m.proPillW * MM_TO_PT;
+    const pillPdfH = m.proPillH * MM_TO_PT;
+    cmds.push(`${p.pillRgb} rg ${pdfRoundedRectPath(pillPdfX, pillPdfY, pillPdfW, pillPdfH, 0.85 * MM_TO_PT)} f`);
+    const proW = measureTextWidthPt('PRO', 'Helvetica-Bold', m.proPt);
+    const proTextX = pillPdfX + (pillPdfW - proW) / 2;
+    cmds.push(`${p.pillTxtRgb} rg BT /F2 ${m.proPt.toFixed(2)} Tf 1 0 0 1 ${proTextX.toFixed(3)} ${py(m.proBaseY).toFixed(3)} Tm (PRO) Tj ET`);
+
+    if (m.showTagline) {
+      cmds.push(`${p.subRgb} rg BT /F1 ${m.tagPt.toFixed(2)} Tf 1 0 0 1 ${px(m.xCable).toFixed(3)} ${py(m.tagBaseY).toFixed(3)} Tm (STRUCTURED CABLING LABEL SYSTEM  |  1:1 VECTOR) Tj ET`);
+    }
+
+    // 6. Right-aligned sheet metadata block
+    const customTitle = opts.sheetTitle ? String(opts.sheetTitle).trim() : '';
+    const rawMetaTop = customTitle
+      ? `${customTitle}  |  ${template.partNo}`
+      : `${template.partNo}  |  ${template.name}`;
+    const metaTop = truncateToWidthMm(rawMetaTop, 'Helvetica-Bold', m.metaTopPt, m.maxRightW);
+    const metaTopW = measureTextWidthPt(metaTop, 'Helvetica-Bold', m.metaTopPt);
+    cmds.push(`${p.inkRgb} rg BT /F2 ${m.metaTopPt.toFixed(2)} Tf 1 0 0 1 ${(px(m.rightX) - metaTopW).toFixed(3)} ${titleY.toFixed(3)} Tm (${escapePdfString(metaTop)}) Tj ET`);
+
+    if (m.showTagline) {
+      const perSheet = (template.cols || 1) * (template.rows || 1);
+      const rawMetaBot = `Sheet ${pageNum} of ${totalPages}  |  ${template.labelWidthMm}x${template.labelHeightMm} mm (${perSheet}/sheet)  |  Print 100%`;
+      const metaBot = truncateToWidthMm(rawMetaBot, 'Helvetica', m.metaBotPt, m.maxRightW);
+      const metaBotW = measureTextWidthPt(metaBot, 'Helvetica', m.metaBotPt);
+      cmds.push(`${p.subRgb} rg BT /F1 ${m.metaBotPt.toFixed(2)} Tf 1 0 0 1 ${(px(m.rightX) - metaBotW).toFixed(3)} ${py(m.tagBaseY).toFixed(3)} Tm (${escapePdfString(metaBot)}) Tj ET`);
+    }
+
+    // 7. Bottom divider rule + brand accent bar
+    const rulePdfY = py(m.ruleY);
+    cmds.push(`${p.ruleRgb} RG 0.55 w ${px(m.leftX).toFixed(3)} ${rulePdfY.toFixed(3)} m ${px(m.rightX).toFixed(3)} ${rulePdfY.toFixed(3)} l S`);
+    cmds.push(`${p.accentRgb} RG 1.45 w ${px(m.leftX).toFixed(3)} ${rulePdfY.toFixed(3)} m ${px(m.accentRuleEndX).toFixed(3)} ${rulePdfY.toFixed(3)} l S`);
+
+    cmds.push('Q');
+    return cmds;
+  }
+
   /**
    * Generate exact 1:1 Vector PDF for a label job
    */
@@ -1471,6 +1842,9 @@
       offsetYMm: 0,
       showOutlines: false,
       showPortDividers: true,
+      showSheetHeader: true,
+      headerColorMode: 'color',
+      sheetTitle: '',
       fontFamily: 'sans',
       bold: true,
       autoFit: true,
@@ -1505,6 +1879,12 @@
 
     for (const page of layout.pages) {
       const cmds = [];
+
+      // Optional crisp vector CableMark Studio Pro brand header inside top margin
+      if (opts.showSheetHeader !== false) {
+        const hdrCmds = buildSheetHeaderPdfCmds(template, sheet, page.pageNumber, layout.totalPages, opts);
+        for (const hc of hdrCmds) cmds.push(hc);
+      }
 
       for (const slot of page.slots) {
         const sx = toPdfX(slot.xMm);
@@ -1717,7 +2097,7 @@
    * Includes a 100 mm × 100 mm ruler box, center crosshairs, and active template outlines.
    */
   function generateCalibrationPdf(template, options) {
-    const opts = Object.assign({ offsetXMm: 0, offsetYMm: 0 }, options || {});
+    const opts = Object.assign({ offsetXMm: 0, offsetYMm: 0, headerColorMode: 'color', sheetTitle: '' }, options || {});
     const sheet = SHEET_SIZES[template.sheetSize] || SHEET_SIZES.letter;
     const pageW = sheet.widthMm * MM_TO_PT;
     const pageH = sheet.heightMm * MM_TO_PT;
@@ -1728,6 +2108,13 @@
     const toY = (mmFromTop) => (sheet.heightMm - (mmFromTop + oy)) * MM_TO_PT;
 
     const cmds = [];
+
+    // 0. Brand header at top of calibration sheet
+    const calHdr = buildSheetHeaderPdfCmds(template, sheet, 1, 1, Object.assign({}, opts, {
+      showSheetHeader: true,
+      sheetTitle: opts.sheetTitle ? `${opts.sheetTitle} (CALIBRATION)` : '1:1 CALIBRATION SHEET',
+    }));
+    for (const hc of calHdr) cmds.push(hc);
 
     // 1. Faint outlines of the currently selected template so user can hold against physical sheet
     cmds.push('q 0.78 0.80 0.85 RG 0.45 w');
@@ -1771,10 +2158,12 @@
     cmds.push(`${cx.toFixed(3)} ${(cy - 28).toFixed(3)} m ${cx.toFixed(3)} ${(cy + 28).toFixed(3)} l S`);
     cmds.push('Q');
 
-    // 3. Corner 15 mm registration marks
+    // 3. Corner registration marks (top pair placed cleanly below header banner)
+    const calHdrMetrics = computeSheetHeaderMetrics(template, sheet);
+    const topRegY = Math.max(15, calHdrMetrics ? calHdrMetrics.ruleY + 5.0 : 15);
     const corners = [
-      [15, 15],
-      [sheet.widthMm - 15, 15],
+      [15, topRegY],
+      [sheet.widthMm - 15, topRegY],
       [15, sheet.heightMm - 15],
       [sheet.widthMm - 15, sheet.heightMm - 15],
     ];
@@ -1987,6 +2376,10 @@
     buildFontFaceCss,
     getFontSpec,
     computeBixGeometry,
+    computeSheetHeaderMetrics,
+    buildBrandEmblemSvg,
+    buildSheetHeaderSvg,
+    buildSheetHeaderPdfCmds,
     sanitizePdfText,
     measureTextWidthPt,
     getPdfFontKey,

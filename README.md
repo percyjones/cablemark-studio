@@ -1,6 +1,12 @@
-# CableMark Studio
+<p align="left">
+  <img src="assets/cablemark-studio-pro-logo.svg" alt="CableMark Studio Pro" width="420" />
+</p>
+
+# CableMark Studio Pro
 
 A browser-based structured cabling label designer inspired by Silver Fox / Belden LabelFlex, built for printing onto US Letter (Portrait & Landscape) and A4 polyester laser-printer label sheets with **exact 1:1 vector PDF output**.
+
+**Live Web App:** https://percyjones.github.io/cablemark-studio/
 
 ## Features
 

@@ -42,13 +42,18 @@ function buildHtml({ includeStandaloneThemeTokens }) {
   </style>`
     : '';
 
+  const standaloneFavicon = includeStandaloneThemeTokens
+    ? `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4.6' fill='%230F172A'/%3E%3Crect x='2.2' y='7.5' width='19.6' height='2.1' rx='.85' fill='%23FFF'/%3E%3Crect x='2.2' y='14.4' width='19.6' height='2.1' rx='.85' fill='%23FFF'/%3E%3Cpolygon points='6.8,3.4 14.4,3.4 17.2,6.2 17.2,20.6 6.8,20.6' fill='%23F59E0B'/%3E%3Cpolygon points='14.4,3.4 14.4,6.2 17.2,6.2' fill='%23B45309'/%3E%3Crect x='8.6' y='8' width='5.1' height='1.55' rx='.45' fill='%230F172A'/%3E%3Crect x='8.6' y='11.15' width='6.7' height='1.55' rx='.45' fill='%230F172A'/%3E%3Crect x='8.6' y='14.3' width='4.2' height='1.55' rx='.45' fill='%230F172A'/%3E%3C/svg%3E" />`
+    : '';
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CableMark Studio — Structured Cabling Label Designer & 1:1 PDF Printer</title>
-  <meta name="description" content="Browser-based structured cabling label designer inspired by Silver Fox Belden LabelFlex with 1:1 vector PDF export, printer calibration, and Excel/CSV paste." />
+  <title>CableMark Studio Pro — Structured Cabling Label Designer & 1:1 PDF Printer</title>
+  <meta name="description" content="CableMark Studio Pro — browser-based structured cabling label designer inspired by Silver Fox Belden LabelFlex with 1:1 vector PDF export, printer calibration, and Excel/CSV paste." />
+  ${standaloneFavicon}
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   ${standaloneCss}
 </head>

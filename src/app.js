@@ -51,6 +51,9 @@
       offsetYMm: 0,
       showOutlinesInPdf: false,
       showPreviewGuides: true,
+      showSheetHeader: true,
+      headerColorMode: 'color',   // 'color' | 'mono'
+      sheetTitle: '',
     },
     previewPage: 1,
     previewZoom: 'fit',           // 'fit' | '100' | '140'
@@ -107,7 +110,12 @@
         state.style.bix = Object.assign({}, Engine.DEFAULT_BIX_CONFIG, savedBix || {});
         if (!state.style.maxFontSizePt) state.style.maxFontSizePt = 18;
       }
-      if (saved.print) Object.assign(state.print, saved.print);
+      if (saved.print) {
+        Object.assign(state.print, saved.print);
+        if (typeof state.print.showSheetHeader !== 'boolean') state.print.showSheetHeader = true;
+        if (state.print.headerColorMode !== 'mono') state.print.headerColorMode = 'color';
+        if (typeof state.print.sheetTitle !== 'string') state.print.sheetTitle = '';
+      }
     } catch (_) {
       // Ignore storage errors inside restricted sandboxes
     }
@@ -209,6 +217,9 @@
       offsetYMm: state.print.offsetYMm,
       showOutlines: state.print.showOutlinesInPdf,
       showPortDividers: state.style.showPortDividers,
+      showSheetHeader: state.print.showSheetHeader !== false,
+      headerColorMode: state.print.headerColorMode || 'color',
+      sheetTitle: state.print.sheetTitle || '',
       fontFamily: state.style.fontFamily,
       bold: state.style.bold,
       autoFit: state.style.autoFit,
@@ -223,7 +234,7 @@
     });
     const safePart = (tpl.partNo || tpl.id).replace(/[^a-zA-Z0-9_-]/g, '_');
     const suffix = state.print.showOutlinesInPdf ? '_TEST_OUTLINES' : '_1to1';
-    triggerDownload(pdfStr, `CableMark_${safePart}${suffix}.pdf`, 'application/pdf');
+    triggerDownload(pdfStr, `CableMarkPro_${safePart}${suffix}.pdf`, 'application/pdf');
     showToast(`Exported 1:1 PDF (${tpl.partNo}) — print at Actual Size / 100%`, 'success');
   }
 
@@ -232,15 +243,17 @@
     const pdfStr = Engine.generateCalibrationPdf(tpl, {
       offsetXMm: state.print.offsetXMm,
       offsetYMm: state.print.offsetYMm,
+      headerColorMode: state.print.headerColorMode || 'color',
+      sheetTitle: state.print.sheetTitle || '',
     });
     const safePart = (tpl.partNo || tpl.id).replace(/[^a-zA-Z0-9_-]/g, '_');
-    triggerDownload(pdfStr, `CableMark_Calibration_${safePart}.pdf`, 'application/pdf');
+    triggerDownload(pdfStr, `CableMarkPro_Calibration_${safePart}.pdf`, 'application/pdf');
     showToast('Calibration sheet downloaded — verify 100 × 100 mm box with a ruler', 'success');
   }
 
   function exportJobJson() {
     const payload = {
-      app: 'CableMark Studio',
+      app: 'CableMark Studio Pro',
       version: 1,
       exportedAt: new Date().toISOString(),
       selectedTemplateId: state.selectedTemplateId,
@@ -250,8 +263,8 @@
       style: state.style,
       print: state.print,
     };
-    triggerDownload(JSON.stringify(payload, null, 2), 'cablemark-job.json', 'application/json');
-    showToast('Job saved as cablemark-job.json', 'success');
+    triggerDownload(JSON.stringify(payload, null, 2), 'cablemark-pro-job.json', 'application/json');
+    showToast('Job saved as cablemark-pro-job.json', 'success');
   }
 
   function importJobJson(file) {
@@ -425,6 +438,17 @@
     // Sheet margin visual indicator (subtle)
     if (ox !== 0 || oy !== 0) {
       parts.push(`<rect x="${ox}" y="${oy}" width="${sheet.widthMm}" height="${sheet.heightMm}" fill="none" stroke="#F59E0B" stroke-width="0.35" stroke-dasharray="2 2" />`);
+    }
+
+    // Top-of-sheet CableMark Studio Pro vector brand header
+    if (state.print.showSheetHeader !== false && Engine.buildSheetHeaderSvg) {
+      parts.push(Engine.buildSheetHeaderSvg(tpl, sheet, page.pageNumber, layout.totalPages, {
+        showSheetHeader: true,
+        headerColorMode: state.print.headerColorMode || 'color',
+        sheetTitle: state.print.sheetTitle || '',
+        offsetXMm: ox,
+        offsetYMm: oy,
+      }));
     }
 
     for (const slot of page.slots) {
@@ -1401,6 +1425,29 @@
           </div>
         </div>
 
+        <div class="p-3 rounded-lg bg-[var(--card)] border border-[var(--border)] space-y-2.5 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-[var(--foreground)]">Sheet Header Logo</span>
+            <div class="flex items-center rounded border border-[var(--border)] overflow-hidden">
+              <button data-action="set-header-color-mode" data-mode="color" class="px-2 py-0.5 text-xs font-medium cursor-pointer ${(state.print.headerColorMode || 'color') === 'color' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--background)] text-[var(--muted-foreground)]'}">Color</button>
+              <button data-action="set-header-color-mode" data-mode="mono" class="px-2 py-0.5 text-xs font-medium cursor-pointer ${state.print.headerColorMode === 'mono' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--background)] text-[var(--muted-foreground)]'}">B&amp;W Laser</button>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-2 cursor-pointer text-[var(--foreground)]">
+            <input id="chk-sheet-header" type="checkbox" ${state.print.showSheetHeader !== false ? 'checked' : ''} class="accent-[var(--primary)]" />
+            Print <strong>CableMark Studio Pro</strong> logo banner in top sheet margin
+          </label>
+
+          <label class="block space-y-1">
+            <span class="text-[var(--muted-foreground)]">Sheet Title / Closet Ref (optional)</span>
+            <input id="inp-sheet-title" type="text" maxlength="48" placeholder="e.g. BLDG A — IDF-1 Patch Panels" value="${escapeHtml(state.print.sheetTitle || '')}" ${state.print.showSheetHeader === false ? 'disabled' : ''} class="w-full px-2 py-1.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] disabled:opacity-45" />
+          </label>
+          <div class="text-xs text-[var(--muted-foreground)]">
+            Auto-fits inside the top margin above Row 1 without touching labels. Uncheck when printing on pre-printed Belden header stock.
+          </div>
+        </div>
+
         <div class="p-3 rounded-lg bg-[var(--card)] border border-[var(--border)] space-y-3 text-xs">
           <div class="flex items-center justify-between">
             <span class="font-semibold text-[var(--foreground)]">Partial Sheet &amp; Printer Calibration</span>
@@ -1681,9 +1728,14 @@
         <header class="sticky top-0 z-30 bg-[var(--card)] border-b border-[var(--border)] px-3 sm:px-4 py-2.5">
           <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
             <div class="flex items-center gap-2.5 min-w-0">
-              <div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-mono font-bold text-xs shrink-0">CM</div>
+              ${Engine.buildBrandEmblemSvg ? Engine.buildBrandEmblemSvg(34, 'color') : '<div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-mono font-bold text-xs shrink-0">CM</div>'}
               <div class="min-w-0">
-                <h1 class="text-sm font-semibold leading-tight text-[var(--foreground)] truncate">CableMark Studio</h1>
+                <div class="flex items-center gap-1.5">
+                  <h1 class="text-sm font-bold tracking-tight leading-tight text-[var(--foreground)] truncate">
+                    Cable<span class="text-[var(--primary)]">Mark</span> <span class="font-normal text-[var(--muted-foreground)] text-xs tracking-wider uppercase">Studio</span>
+                  </h1>
+                  <span class="px-1.5 py-0.5 rounded bg-[#0F172A] text-[#FBBF24] text-xs font-bold leading-none tracking-wide border border-[var(--border)]">PRO</span>
+                </div>
                 <div class="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)] truncate">
                   <button data-action="switch-tab" data-tab="templates" class="font-mono text-[var(--foreground)] hover:underline cursor-pointer">${escapeHtml(tpl.partNo)}</button>
                   <span>·</span>
@@ -1746,6 +1798,10 @@
               <div class="flex flex-wrap items-center gap-2">
                 ${state.print.startSlot > 1 ? `<span class="px-2 py-0.5 rounded bg-[var(--accent)] text-[var(--foreground)] font-mono">Starts @ #${state.print.startSlot}</span>` : ''}
                 ${(state.print.offsetXMm !== 0 || state.print.offsetYMm !== 0) ? `<span class="px-2 py-0.5 rounded bg-[var(--accent)] text-[var(--foreground)] font-mono">Offset ${state.print.offsetXMm > 0 ? '+' : ''}${state.print.offsetXMm}, ${state.print.offsetYMm > 0 ? '+' : ''}${state.print.offsetYMm} mm</span>` : ''}
+                <label class="flex items-center gap-1.5 text-[var(--muted-foreground)] cursor-pointer" title="Toggle CableMark Studio Pro logo header at top of sheet">
+                  <input id="chk-preview-header" type="checkbox" ${state.print.showSheetHeader !== false ? 'checked' : ''} class="accent-[var(--primary)]" />
+                  Logo
+                </label>
                 <label class="flex items-center gap-1.5 text-[var(--muted-foreground)] cursor-pointer">
                   <input id="chk-preview-guides" type="checkbox" ${state.print.showPreviewGuides ? 'checked' : ''} class="accent-[var(--primary)]" />
                   Slot #s
@@ -1990,6 +2046,9 @@
     bindChange('chk-seq-new-strip', (e) => { state.seq.startNewStrip = e.target.checked; });
     bindChange('chk-pdf-outlines', (e) => { state.print.showOutlinesInPdf = e.target.checked; persistState(); renderAll(); });
     bindChange('chk-preview-guides', (e) => { state.print.showPreviewGuides = e.target.checked; persistState(); renderAll(); });
+    bindChange('chk-sheet-header', (e) => { state.print.showSheetHeader = e.target.checked; persistState(); renderAll(); });
+    bindChange('chk-preview-header', (e) => { state.print.showSheetHeader = e.target.checked; persistState(); renderAll(); });
+    bindInput('inp-sheet-title', (e) => { state.print.sheetTitle = e.target.value; persistState(); renderPreviewOnly(); });
 
     bindChange('inp-start-slot', (e) => {
       const tpl = getActiveTemplate();
@@ -2435,6 +2494,11 @@
         }
         break;
       }
+      case 'set-header-color-mode':
+        state.print.headerColorMode = btn.dataset.mode === 'mono' ? 'mono' : 'color';
+        persistState();
+        renderAll();
+        break;
       case 'nudge-offset': {
         const axis = btn.dataset.axis;
         const delta = parseFloat(btn.dataset.delta) || 0;
