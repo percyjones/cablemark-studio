@@ -1319,17 +1319,20 @@
     showPairTicks: true,
     showPairNumbers: false,
     showGroupDividers: false,
-    insetMm: 7.8,
+    insetLeftMm: 7.8,
+    insetRightMm: 7.8,
   };
 
   /**
    * Compute exact physical pair-aligned geometry for Belden BIX / GigaBIX designation strips.
-   * Supports both Dual-Row (Upper + Lower wafer, e.g. 12×4-pair cables per strip) and Single-Row layouts.
+   * Supports both Dual-Row (Upper + Lower wafer, e.g. 12×4-pair cables per strip) and Single-Row layouts,
+   * with independent Left and Right end gaps (insetLeftMm / insetRightMm).
    * Shared single source of truth for live SVG preview, magnified inspector, and 1:1 vector PDF.
    */
   function computeBixGeometry(template, bixOpts) {
     if (!template || template.category !== 'bix') return null;
-    const raw = Object.assign({}, DEFAULT_BIX_CONFIG, bixOpts || {});
+    const optsIn = bixOpts || {};
+    const raw = Object.assign({}, DEFAULT_BIX_CONFIG, optsIn);
     const rowsPerStrip = raw.rowsPerStrip === 2 ? 2 : 1;
     const totalPairs = raw.totalPairs === 24 ? 24 : 25;
     let groupPairs = parseInt(raw.groupPairs, 10);
@@ -1342,10 +1345,28 @@
     const cellCount = colsPerRow * rowsPerStrip;
     const wMm = Number(template.labelWidthMm) || 168.0;
     const hMm = Number(template.printHeightMm || template.labelHeightMm) || 16.0;
-    const maxInset = Math.max(0, (wMm - 20) / 2);
     const stdInset = wMm >= 160 ? Math.max(0, Math.round(((wMm - totalPairs * 6.35) / 2) * 10) / 10) : 0;
-    const insetMm = Math.max(0, Math.min(maxInset, raw.insetMm != null && !isNaN(Number(raw.insetMm)) ? Number(raw.insetMm) : stdInset));
-    const pairSpanMm = Math.max(10, wMm - insetMm * 2);
+
+    // Resolve Left & Right gaps independently, honoring legacy single `insetMm` if provided
+    const hasExplicitLeft = Object.prototype.hasOwnProperty.call(optsIn, 'insetLeftMm');
+    const hasExplicitRight = Object.prototype.hasOwnProperty.call(optsIn, 'insetRightMm');
+    const hasExplicitLegacy = Object.prototype.hasOwnProperty.call(optsIn, 'insetMm');
+
+    const pickInset = (explicitSide, explicitSideVal, defaultVal) => {
+      if (explicitSide) {
+        return explicitSideVal != null && !isNaN(Number(explicitSideVal)) ? Number(explicitSideVal) : stdInset;
+      }
+      if (hasExplicitLegacy) {
+        return optsIn.insetMm != null && !isNaN(Number(optsIn.insetMm)) ? Number(optsIn.insetMm) : stdInset;
+      }
+      return defaultVal != null && !isNaN(Number(defaultVal)) ? Number(defaultVal) : stdInset;
+    };
+
+    const maxLeft = Math.max(0, wMm - 20);
+    const insetLeftMm = Math.max(0, Math.min(maxLeft, pickInset(hasExplicitLeft, optsIn.insetLeftMm, DEFAULT_BIX_CONFIG.insetLeftMm)));
+    const maxRight = Math.max(0, wMm - 20 - insetLeftMm);
+    const insetRightMm = Math.max(0, Math.min(maxRight, pickInset(hasExplicitRight, optsIn.insetRightMm, DEFAULT_BIX_CONFIG.insetRightMm)));
+    const pairSpanMm = Math.max(10, wMm - insetLeftMm - insetRightMm);
     const pairPitchMm = pairSpanMm / totalPairs;
 
     const validPos = ['off', 'top', 'bottom', 'both', 'full'];
@@ -1402,7 +1423,7 @@
           colIndex: c,
           startPair,
           endPair,
-          xMm: insetMm + c * groupPairs * pairPitchMm,
+          xMm: insetLeftMm + c * groupPairs * pairPitchMm,
           wMm: groupPairs * pairPitchMm,
           yMm: rowBands[r].yMm,
           hMm: rowBands[r].hMm,
@@ -1417,7 +1438,7 @@
       const isMajor = isOuter || isGroupEdge || (k % majorStep === 0);
       ticks.push({
         boundary: k,
-        xMm: insetMm + k * pairPitchMm,
+        xMm: insetLeftMm + k * pairPitchMm,
         isMajor,
         isGroupEdge,
         isOuter,
@@ -1428,7 +1449,7 @@
     for (let p = 1; p <= totalPairs; p++) {
       pairCenters.push({
         pairNumber: p,
-        xMm: insetMm + (p - 0.5) * pairPitchMm,
+        xMm: insetLeftMm + (p - 0.5) * pairPitchMm,
       });
     }
 
@@ -1439,7 +1460,9 @@
       groupPairs,
       cellCount,
       sparePairs: totalPairs - colsPerRow * groupPairs,
-      insetMm,
+      insetLeftMm,
+      insetRightMm,
+      insetMm: insetLeftMm,
       stdInsetMm: stdInset,
       pairSpanMm,
       pairPitchMm,
@@ -1931,15 +1954,19 @@
           const minorRgb = isDarkBixBg ? '0.82 0.84 0.88' : '0.36 0.40 0.46';
           const divRgb = isDarkBixBg ? '0.78 0.80 0.84' : '0.54 0.58 0.64';
 
-          // Dual-row horizontal center divider + matching left/right vertical framing lines at first & last pair
+          // Dual-row horizontal center divider + independent left/right vertical framing lines at first & last pair
+          const hasLeftInset = bixGeo.insetLeftMm >= 0.3;
+          const hasRightInset = bixGeo.insetRightMm >= 0.3;
           if (bixGeo.rowsPerStrip === 2) {
-            const leftStartX = bixGeo.insetMm >= 0.3 ? sx + bixGeo.insetMm * MM_TO_PT : sx;
-            const rightEndX = bixGeo.insetMm >= 0.3 ? sx + (bixGeo.insetMm + bixGeo.pairSpanMm) * MM_TO_PT : sx + sw;
+            const leftStartX = hasLeftInset ? sx + bixGeo.insetLeftMm * MM_TO_PT : sx;
+            const rightEndX = hasRightInset ? sx + (bixGeo.insetLeftMm + bixGeo.pairSpanMm) * MM_TO_PT : sx + sw;
             const midY = botY + printH / 2;
             cmds.push(`q ${majorRgb} RG 0.45 w`);
             cmds.push(`${leftStartX.toFixed(3)} ${midY.toFixed(3)} m ${rightEndX.toFixed(3)} ${midY.toFixed(3)} l S`);
-            if (bixGeo.insetMm >= 0.3) {
+            if (hasLeftInset) {
               cmds.push(`${leftStartX.toFixed(3)} ${botY.toFixed(3)} m ${leftStartX.toFixed(3)} ${topY.toFixed(3)} l S`);
+            }
+            if (hasRightInset) {
               cmds.push(`${rightEndX.toFixed(3)} ${botY.toFixed(3)} m ${rightEndX.toFixed(3)} ${topY.toFixed(3)} l S`);
             }
             cmds.push('Q');
@@ -1968,8 +1995,8 @@
             const drawBot = bixGeo.tickPosition === 'bottom' || bixGeo.tickPosition === 'both' || bixGeo.tickPosition === 'full';
 
             for (const tk of bixGeo.ticks) {
-              if (tk.isOuter && bixGeo.insetMm < 0.3) continue;
-              if (tk.isOuter && bixGeo.rowsPerStrip === 2 && bixGeo.insetMm >= 0.3) continue;
+              if (tk.boundary === 0 && (!hasLeftInset || bixGeo.rowsPerStrip === 2)) continue;
+              if (tk.boundary === bixGeo.totalPairs && (!hasRightInset || bixGeo.rowsPerStrip === 2)) continue;
               if (!tk.isMajor && !bixGeo.showPairTicks) continue;
               const tx = sx + tk.xMm * MM_TO_PT;
               if (bixGeo.tickPosition === 'full' && tk.isMajor) {

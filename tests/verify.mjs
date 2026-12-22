@@ -282,10 +282,32 @@ assert.ok(pdfBix.includes('(J15.30-12)'), 'BIX Dual-Row PDF must include 12th ca
 assert.ok(pdfBix.includes('(24) Tj'), 'BIX PDF with pair numbers enabled must include pair 24');
 assert.ok(pdfBix.includes('/Subtype /TrueType'), 'Embedded open-source font PDF must embed TrueType font');
 assert.ok(pdfBix.includes('CBLMRK+RobotoCondensed-Bold'), 'BIX PDF must embed RobotoCondensed-Bold');
-const expectedRightEndX = ((bix12Tpl.marginLeftMm + geo12.insetMm + geo12.pairSpanMm) * Engine.MM_TO_PT).toFixed(3);
+const expectedRightEndX = ((bix12Tpl.marginLeftMm + geo12.insetLeftMm + geo12.pairSpanMm) * Engine.MM_TO_PT).toFixed(3);
 const expectedRightEdgeX = ((bix12Tpl.marginLeftMm + bix12Tpl.labelWidthMm) * Engine.MM_TO_PT).toFixed(3);
 assert.ok(pdfBix.includes(`${expectedRightEndX} `) && !pdfBix.includes(` ${expectedRightEdgeX} `), 'BIX dual-row center line must stop at last pair and frame right end symmetrically');
-console.log('  OK: BIX Dual-Row 12-cable & Single-Row 25-pair tick geometry, center line, and vector PDF verified!');
+
+// Test independent asymmetric Left & Right BIX gaps (e.g. Left 12.0 mm, Right 3.6 mm -> exact 152.4 mm / 6.35 mm pitch shifted right)
+const geoAsym = Engine.computeBixGeometry(bix12Tpl, {
+  rowsPerStrip: 2,
+  totalPairs: 24,
+  groupPairs: 4,
+  insetLeftMm: 12.0,
+  insetRightMm: 3.6,
+});
+assert.equal(geoAsym.insetLeftMm, 12.0);
+assert.equal(geoAsym.insetRightMm, 3.6);
+assert.ok(Math.abs(geoAsym.pairSpanMm - 152.4) < 0.01, `Expected 152.4 mm span, got ${geoAsym.pairSpanMm}`);
+assert.ok(Math.abs(geoAsym.pairPitchMm - 6.35) < 0.01);
+assert.equal(geoAsym.ticks[0].xMm, 12.0);
+assert.ok(Math.abs(geoAsym.ticks[24].xMm - 164.4) < 0.01);
+const pdfBixAsym = Engine.generateLabelsPdf(bix12Tpl, bix12Rows, {
+  bix: { rowsPerStrip: 2, totalPairs: 24, groupPairs: 4, insetLeftMm: 12.0, insetRightMm: 3.6 },
+});
+assertValidPdf(pdfBixAsym, 1);
+const asymLeftPt = ((bix12Tpl.marginLeftMm + 12.0) * Engine.MM_TO_PT).toFixed(3);
+const asymRightPt = ((bix12Tpl.marginLeftMm + 164.4) * Engine.MM_TO_PT).toFixed(3);
+assert.ok(pdfBixAsym.includes(`${asymLeftPt} `) && pdfBixAsym.includes(`${asymRightPt} `), 'Asymmetric BIX PDF must use independent left and right gap coordinates');
+console.log('  OK: BIX Dual-Row 12-cable, independent Left/Right end gaps, center line, and vector PDF verified!');
 
 // 7. Verify all FONT_CATALOG fonts, embedded TrueType PDF generation, font size cap/manual mode, and updated Belden layouts
 assert.ok(Engine.FONT_CATALOG.length >= 9, 'Expected at least 9 fonts in FONT_CATALOG');

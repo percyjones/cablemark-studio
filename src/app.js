@@ -92,6 +92,16 @@
     document.head.appendChild(styleEl);
   }
 
+  function normalizeBixConfig(savedBix) {
+    const merged = Object.assign({}, Engine.DEFAULT_BIX_CONFIG, savedBix || {});
+    if (savedBix && savedBix.insetMm != null) {
+      if (savedBix.insetLeftMm == null) merged.insetLeftMm = Number(savedBix.insetMm);
+      if (savedBix.insetRightMm == null) merged.insetRightMm = Number(savedBix.insetMm);
+    }
+    delete merged.insetMm;
+    return merged;
+  }
+
   function loadPersistedState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -107,7 +117,7 @@
       if (saved.style) {
         const savedBix = saved.style.bix;
         Object.assign(state.style, saved.style);
-        state.style.bix = Object.assign({}, Engine.DEFAULT_BIX_CONFIG, savedBix || {});
+        state.style.bix = normalizeBixConfig(savedBix);
         if (!state.style.maxFontSizePt) state.style.maxFontSizePt = 18;
       }
       if (saved.print) {
@@ -281,7 +291,7 @@
         if (data.style) {
           const savedBix = data.style.bix;
           Object.assign(state.style, data.style);
-          state.style.bix = Object.assign({}, Engine.DEFAULT_BIX_CONFIG, savedBix || {});
+          state.style.bix = normalizeBixConfig(savedBix);
         }
         if (data.print) Object.assign(state.print, data.print);
         state.previewPage = 1;
@@ -608,15 +618,19 @@
     const minorW = Math.max(0.16, 0.20 * scale);
     const divW = Math.max(0.16, 0.16 * scale);
 
-    // Dual-row horizontal center divider + matching left/right vertical framing lines at first & last pair
+    // Dual-row horizontal center divider + independent left/right vertical framing lines at first & last pair
+    const hasLeftInset = bixGeo.insetLeftMm >= 0.3;
+    const hasRightInset = bixGeo.insetRightMm >= 0.3;
     if (bixGeo.rowsPerStrip === 2) {
-      const leftX = bixGeo.insetMm >= 0.3 ? x0 + bixGeo.insetMm * scale : x0;
-      const rightX = bixGeo.insetMm >= 0.3 ? x0 + (bixGeo.insetMm + bixGeo.pairSpanMm) * scale : x0 + w;
+      const leftX = hasLeftInset ? x0 + bixGeo.insetLeftMm * scale : x0;
+      const rightX = hasRightInset ? x0 + (bixGeo.insetLeftMm + bixGeo.pairSpanMm) * scale : x0 + w;
       const midY = y0 + h / 2;
       const centerW = Math.max(0.20, 0.22 * scale);
       out.push(`<line x1="${leftX.toFixed(2)}" y1="${midY.toFixed(2)}" x2="${rightX.toFixed(2)}" y2="${midY.toFixed(2)}" stroke="${majorStroke}" stroke-width="${centerW.toFixed(2)}" />`);
-      if (bixGeo.insetMm >= 0.3) {
+      if (hasLeftInset) {
         out.push(`<line x1="${leftX.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${leftX.toFixed(2)}" y2="${(y0 + h).toFixed(2)}" stroke="${majorStroke}" stroke-width="${centerW.toFixed(2)}" />`);
+      }
+      if (hasRightInset) {
         out.push(`<line x1="${rightX.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${rightX.toFixed(2)}" y2="${(y0 + h).toFixed(2)}" stroke="${majorStroke}" stroke-width="${centerW.toFixed(2)}" />`);
       }
     }
@@ -640,8 +654,8 @@
       const drawBot = bixGeo.tickPosition === 'bottom' || bixGeo.tickPosition === 'both' || bixGeo.tickPosition === 'full';
 
       for (const tk of bixGeo.ticks) {
-        if (tk.isOuter && bixGeo.insetMm < 0.3) continue;
-        if (tk.isOuter && bixGeo.rowsPerStrip === 2 && bixGeo.insetMm >= 0.3) continue;
+        if (tk.boundary === 0 && (!hasLeftInset || bixGeo.rowsPerStrip === 2)) continue;
+        if (tk.boundary === bixGeo.totalPairs && (!hasRightInset || bixGeo.rowsPerStrip === 2)) continue;
         if (!tk.isMajor && !bixGeo.showPairTicks) continue;
         const tx = x0 + tk.xMm * scale;
         if (bixGeo.tickPosition === 'full' && tk.isMajor) {
@@ -1194,14 +1208,31 @@
           </label>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[var(--border)]">
-          <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
-            End Inset (mm):
-            <input id="inp-bix-inset" type="number" step="0.2" min="0" max="12" value="${bixGeo.insetMm}" class="w-16 px-1.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] font-mono tabular-nums text-center text-[var(--foreground)]" />
-          </label>
-          <div class="flex items-center gap-1.5">
-            <button data-action="set-bix-inset" data-val="${bixGeo.stdInsetMm}" title="Standard Belden BIX 0.25&quot; (6.35 mm) pair pitch" class="px-2 py-0.5 rounded bg-[var(--accent)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">Std 0.25"</button>
-            <button data-action="set-bix-inset" data-val="0" title="Span full label width edge-to-edge" class="px-2 py-0.5 rounded bg-[var(--accent)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">Full Edge</button>
+        <div class="space-y-2 pt-1.5 border-t border-[var(--border)]">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[var(--muted-foreground)] font-medium">End Gaps (Left / Right Independent)</span>
+            <div class="flex items-center gap-1.5">
+              <button data-action="set-bix-inset" data-val="${bixGeo.stdInsetMm}" title="Reset both sides to standard Belden BIX 0.25&quot; (6.35 mm) pair pitch" class="px-2 py-0.5 rounded bg-[var(--accent)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">Std 0.25"</button>
+              <button data-action="set-bix-inset" data-val="0" title="Set both sides to 0 mm (edge-to-edge)" class="px-2 py-0.5 rounded bg-[var(--accent)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer">Full Edge</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="space-y-1">
+              <span class="text-[var(--muted-foreground)]">Left Gap (mm)</span>
+              <div class="flex items-center gap-1">
+                <button data-action="nudge-bix-inset" data-side="left" data-delta="-0.2" class="px-2 py-1 rounded bg-[var(--accent)] border border-[var(--border)] font-mono cursor-pointer">−</button>
+                <input id="inp-bix-inset-left" type="number" step="0.2" min="0" max="40" value="${bixGeo.insetLeftMm}" class="w-full px-1.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] font-mono tabular-nums text-center text-[var(--foreground)]" />
+                <button data-action="nudge-bix-inset" data-side="left" data-delta="0.2" class="px-2 py-1 rounded bg-[var(--accent)] border border-[var(--border)] font-mono cursor-pointer">+</button>
+              </div>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[var(--muted-foreground)]">Right Gap (mm)</span>
+              <div class="flex items-center gap-1">
+                <button data-action="nudge-bix-inset" data-side="right" data-delta="-0.2" class="px-2 py-1 rounded bg-[var(--accent)] border border-[var(--border)] font-mono cursor-pointer">−</button>
+                <input id="inp-bix-inset-right" type="number" step="0.2" min="0" max="40" value="${bixGeo.insetRightMm}" class="w-full px-1.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] font-mono tabular-nums text-center text-[var(--foreground)]" />
+                <button data-action="nudge-bix-inset" data-side="right" data-delta="0.2" class="px-2 py-1 rounded bg-[var(--accent)] border border-[var(--border)] font-mono cursor-pointer">+</button>
+              </div>
+            </label>
           </div>
         </div>
         <div class="text-[var(--muted-foreground)] font-mono tabular-nums">
@@ -2039,9 +2070,19 @@
     bindChange('chk-bix-pair-ticks', (e) => { state.style.bix.showPairTicks = e.target.checked; persistState(); renderAll(); });
     bindChange('chk-bix-pair-nums', (e) => { state.style.bix.showPairNumbers = e.target.checked; persistState(); renderAll(); });
     bindChange('chk-bix-group-dividers', (e) => { state.style.bix.showGroupDividers = e.target.checked; persistState(); renderAll(); });
-    bindChange('inp-bix-inset', (e) => {
-      const val = parseFloat(e.target.value);
-      state.style.bix.insetMm = isNaN(val) ? 0 : Math.max(0, Math.min(12, Math.round(val * 100) / 100));
+    const clampBixGap = (rawVal) => {
+      const val = parseFloat(rawVal);
+      return isNaN(val) ? 0 : Math.max(0, Math.min(40, Math.round(val * 100) / 100));
+    };
+    bindChange('inp-bix-inset-left', (e) => {
+      state.style.bix.insetLeftMm = clampBixGap(e.target.value);
+      delete state.style.bix.insetMm;
+      persistState();
+      renderAll();
+    });
+    bindChange('inp-bix-inset-right', (e) => {
+      state.style.bix.insetRightMm = clampBixGap(e.target.value);
+      delete state.style.bix.insetMm;
       persistState();
       renderAll();
     });
@@ -2175,7 +2216,11 @@
           if (picked.bixDefaultRows) state.style.bix.rowsPerStrip = picked.bixDefaultRows;
           if (picked.bixDefaultTotalPairs) state.style.bix.totalPairs = picked.bixDefaultTotalPairs;
           if (picked.bixDefaultGroup) state.style.bix.groupPairs = picked.bixDefaultGroup;
-          if (picked.bixDefaultInsetMm != null) state.style.bix.insetMm = picked.bixDefaultInsetMm;
+          if (picked.bixDefaultInsetMm != null) {
+            state.style.bix.insetLeftMm = picked.bixDefaultInsetMm;
+            state.style.bix.insetRightMm = picked.bixDefaultInsetMm;
+            delete state.style.bix.insetMm;
+          }
         }
         state.print.startSlot = 1;
         state.previewPage = 1;
@@ -2406,9 +2451,17 @@
         const prevGeo = Engine.computeBixGeometry(curTpl, state.style.bix);
         if (state.style.bix.groupPairs >= state.style.bix.totalPairs) state.style.bix.groupPairs = tp;
         state.style.bix.totalPairs = tp;
-        if (prevGeo && Math.abs(state.style.bix.insetMm - prevGeo.stdInsetMm) < 0.15) {
-          const nextGeo = Engine.computeBixGeometry(curTpl, Object.assign({}, state.style.bix, { insetMm: null }));
-          if (nextGeo) state.style.bix.insetMm = nextGeo.stdInsetMm;
+        if (
+          prevGeo
+          && Math.abs(prevGeo.insetLeftMm - prevGeo.stdInsetMm) < 0.15
+          && Math.abs(prevGeo.insetRightMm - prevGeo.stdInsetMm) < 0.15
+        ) {
+          const nextGeo = Engine.computeBixGeometry(curTpl, Object.assign({}, state.style.bix, { insetLeftMm: null, insetRightMm: null }));
+          if (nextGeo) {
+            state.style.bix.insetLeftMm = nextGeo.stdInsetMm;
+            state.style.bix.insetRightMm = nextGeo.stdInsetMm;
+            delete state.style.bix.insetMm;
+          }
         }
         state.previewPage = 1;
         persistState();
@@ -2426,11 +2479,27 @@
         persistState();
         renderAll();
         break;
-      case 'set-bix-inset':
-        state.style.bix.insetMm = parseFloat(btn.dataset.val) || 0;
+      case 'set-bix-inset': {
+        const v = parseFloat(btn.dataset.val) || 0;
+        state.style.bix.insetLeftMm = v;
+        state.style.bix.insetRightMm = v;
+        delete state.style.bix.insetMm;
         persistState();
         renderAll();
         break;
+      }
+      case 'nudge-bix-inset': {
+        const side = btn.dataset.side === 'right' ? 'insetRightMm' : 'insetLeftMm';
+        const delta = parseFloat(btn.dataset.delta) || 0;
+        const curTpl = getActiveTemplate();
+        const curGeo = Engine.computeBixGeometry(curTpl, state.style.bix);
+        const curVal = curGeo ? curGeo[side] : (Number(state.style.bix[side]) || 0);
+        state.style.bix[side] = Math.max(0, Math.min(40, Math.round((curVal + delta) * 100) / 100));
+        delete state.style.bix.insetMm;
+        persistState();
+        renderAll();
+        break;
+      }
       case 'set-wrap-repeat':
         state.style.wrapRepeat = btn.dataset.val;
         persistState();
