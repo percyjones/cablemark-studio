@@ -608,14 +608,16 @@
     const minorW = Math.max(0.16, 0.20 * scale);
     const divW = Math.max(0.16, 0.16 * scale);
 
-    // Dual-row horizontal center divider + left start vertical framing line (matches Belden LabelFlex BIX)
+    // Dual-row horizontal center divider + matching left/right vertical framing lines at first & last pair
     if (bixGeo.rowsPerStrip === 2) {
       const leftX = bixGeo.insetMm >= 0.3 ? x0 + bixGeo.insetMm * scale : x0;
+      const rightX = bixGeo.insetMm >= 0.3 ? x0 + (bixGeo.insetMm + bixGeo.pairSpanMm) * scale : x0 + w;
       const midY = y0 + h / 2;
       const centerW = Math.max(0.20, 0.22 * scale);
-      out.push(`<line x1="${leftX.toFixed(2)}" y1="${midY.toFixed(2)}" x2="${(x0 + w).toFixed(2)}" y2="${midY.toFixed(2)}" stroke="${majorStroke}" stroke-width="${centerW.toFixed(2)}" />`);
+      out.push(`<line x1="${leftX.toFixed(2)}" y1="${midY.toFixed(2)}" x2="${rightX.toFixed(2)}" y2="${midY.toFixed(2)}" stroke="${majorStroke}" stroke-width="${centerW.toFixed(2)}" />`);
       if (bixGeo.insetMm >= 0.3) {
         out.push(`<line x1="${leftX.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${leftX.toFixed(2)}" y2="${(y0 + h).toFixed(2)}" stroke="${majorStroke}" stroke-width="${centerW.toFixed(2)}" />`);
+        out.push(`<line x1="${rightX.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${rightX.toFixed(2)}" y2="${(y0 + h).toFixed(2)}" stroke="${majorStroke}" stroke-width="${centerW.toFixed(2)}" />`);
       }
     }
 
@@ -639,7 +641,7 @@
 
       for (const tk of bixGeo.ticks) {
         if (tk.isOuter && bixGeo.insetMm < 0.3) continue;
-        if (tk.boundary === 0 && bixGeo.rowsPerStrip === 2 && bixGeo.insetMm >= 0.3) continue;
+        if (tk.isOuter && bixGeo.rowsPerStrip === 2 && bixGeo.insetMm >= 0.3) continue;
         if (!tk.isMajor && !bixGeo.showPairTicks) continue;
         const tx = x0 + tk.xMm * scale;
         if (bixGeo.tickPosition === 'full' && tk.isMajor) {

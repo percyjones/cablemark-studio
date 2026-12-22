@@ -282,6 +282,9 @@ assert.ok(pdfBix.includes('(J15.30-12)'), 'BIX Dual-Row PDF must include 12th ca
 assert.ok(pdfBix.includes('(24) Tj'), 'BIX PDF with pair numbers enabled must include pair 24');
 assert.ok(pdfBix.includes('/Subtype /TrueType'), 'Embedded open-source font PDF must embed TrueType font');
 assert.ok(pdfBix.includes('CBLMRK+RobotoCondensed-Bold'), 'BIX PDF must embed RobotoCondensed-Bold');
+const expectedRightEndX = ((bix12Tpl.marginLeftMm + geo12.insetMm + geo12.pairSpanMm) * Engine.MM_TO_PT).toFixed(3);
+const expectedRightEdgeX = ((bix12Tpl.marginLeftMm + bix12Tpl.labelWidthMm) * Engine.MM_TO_PT).toFixed(3);
+assert.ok(pdfBix.includes(`${expectedRightEndX} `) && !pdfBix.includes(` ${expectedRightEdgeX} `), 'BIX dual-row center line must stop at last pair and frame right end symmetrically');
 console.log('  OK: BIX Dual-Row 12-cable & Single-Row 25-pair tick geometry, center line, and vector PDF verified!');
 
 // 7. Verify all FONT_CATALOG fonts, embedded TrueType PDF generation, font size cap/manual mode, and updated Belden layouts

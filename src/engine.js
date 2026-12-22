@@ -1931,14 +1931,16 @@
           const minorRgb = isDarkBixBg ? '0.82 0.84 0.88' : '0.36 0.40 0.46';
           const divRgb = isDarkBixBg ? '0.78 0.80 0.84' : '0.54 0.58 0.64';
 
-          // Dual-row horizontal center divider + left start vertical framing line (matches Belden LabelFlex BIX)
+          // Dual-row horizontal center divider + matching left/right vertical framing lines at first & last pair
           if (bixGeo.rowsPerStrip === 2) {
             const leftStartX = bixGeo.insetMm >= 0.3 ? sx + bixGeo.insetMm * MM_TO_PT : sx;
+            const rightEndX = bixGeo.insetMm >= 0.3 ? sx + (bixGeo.insetMm + bixGeo.pairSpanMm) * MM_TO_PT : sx + sw;
             const midY = botY + printH / 2;
             cmds.push(`q ${majorRgb} RG 0.45 w`);
-            cmds.push(`${leftStartX.toFixed(3)} ${midY.toFixed(3)} m ${(sx + sw).toFixed(3)} ${midY.toFixed(3)} l S`);
+            cmds.push(`${leftStartX.toFixed(3)} ${midY.toFixed(3)} m ${rightEndX.toFixed(3)} ${midY.toFixed(3)} l S`);
             if (bixGeo.insetMm >= 0.3) {
               cmds.push(`${leftStartX.toFixed(3)} ${botY.toFixed(3)} m ${leftStartX.toFixed(3)} ${topY.toFixed(3)} l S`);
+              cmds.push(`${rightEndX.toFixed(3)} ${botY.toFixed(3)} m ${rightEndX.toFixed(3)} ${topY.toFixed(3)} l S`);
             }
             cmds.push('Q');
           }
@@ -1967,7 +1969,7 @@
 
             for (const tk of bixGeo.ticks) {
               if (tk.isOuter && bixGeo.insetMm < 0.3) continue;
-              if (tk.boundary === 0 && bixGeo.rowsPerStrip === 2 && bixGeo.insetMm >= 0.3) continue;
+              if (tk.isOuter && bixGeo.rowsPerStrip === 2 && bixGeo.insetMm >= 0.3) continue;
               if (!tk.isMajor && !bixGeo.showPairTicks) continue;
               const tx = sx + tk.xMm * MM_TO_PT;
               if (bixGeo.tickPosition === 'full' && tk.isMajor) {
