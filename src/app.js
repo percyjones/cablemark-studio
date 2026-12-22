@@ -377,6 +377,94 @@
     reader.readAsText(file);
   }
 
+  function getActiveBixPdfBgHex() {
+    if (!state.style.printBixFill) return '#FFFFFF';
+    const c = Engine.TIA_COLORS.find((x) => x.id === state.style.bixColorId);
+    return c && c.id !== 'white' ? c.hex : '#FFFFFF';
+  }
+
+  function rasterizeLogoImgForPdf(img, bgHex, includePngDataUrl) {
+    const maxDim = 420;
+    const natW = img.naturalWidth || img.width || 300;
+    const natH = img.naturalHeight || img.height || 300;
+    const scale = Math.min(1, maxDim / Math.max(natW, natH));
+    const w = Math.max(16, Math.round(natW * scale));
+    const h = Math.max(16, Math.round(natH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+
+    let pngDataUrl = null;
+    if (includePngDataUrl) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      pngDataUrl = canvas.toDataURL('image/png');
+    }
+
+    ctx.fillStyle = bgHex || '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const jpegUrl = canvas.toDataURL('image/jpeg', 0.94);
+    const jpegBase64 = jpegUrl.replace(/^data:image\/jpeg;base64,/, '');
+    return { w, h, pngDataUrl, jpegBase64 };
+  }
+
+  function refreshBixLogoJpegForBg() {
+    const dataUrl = state.style.bix && state.style.bix.rightLogoDataUrl;
+    if (!dataUrl || typeof Image === 'undefined') return;
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const res = rasterizeLogoImgForPdf(img, getActiveBixPdfBgHex(), false);
+        state.style.bix.rightLogoJpegBase64 = res.jpegBase64;
+        state.style.bix.rightLogoWidth = res.w;
+        state.style.bix.rightLogoHeight = res.h;
+        persistState();
+      } catch (_) {
+        // Ignore canvas errors in restricted environments
+      }
+    };
+    img.src = dataUrl;
+  }
+
+  function handleBixLogoUpload(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const srcUrl = String(e.target.result || '');
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const res = rasterizeLogoImgForPdf(img, getActiveBixPdfBgHex(), true);
+          state.style.bix.rightLogoMode = 'custom';
+          state.style.bix.rightLogoDataUrl = res.pngDataUrl || srcUrl;
+          state.style.bix.rightLogoJpegBase64 = res.jpegBase64;
+          state.style.bix.rightLogoWidth = res.w;
+          state.style.bix.rightLogoHeight = res.h;
+          state.style.bix.rightLogoName = file.name || 'logo';
+          let msg = `Loaded "${file.name}" into BIX right-side gap`;
+          if ((Number(state.style.bix.insetRightMm) || 0) < 5) {
+            state.style.bix.insetRightMm = 14;
+            delete state.style.bix.insetMm;
+            msg += ' (expanded Right Gap to 14 mm)';
+          }
+          persistState();
+          renderAll();
+          showToast(msg, 'success');
+        } catch (_) {
+          showToast('Could not process uploaded logo image', 'error');
+        }
+      };
+      img.onerror = () => {
+        showToast('Unsupported image file — please upload PNG, JPG, SVG, or WebP', 'error');
+      };
+      img.src = srcUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
   function renderModalMiniSheetSvg(t) {
     const sheet = Engine.SHEET_SIZES[t.sheetSize] || Engine.SHEET_SIZES.letter;
     const v = Engine.validateTemplate(t);
@@ -682,6 +770,10 @@
           if (drawBot) out.push(`<text x="${nx.toFixed(2)}" y="${botBaseY.toFixed(2)}" text-anchor="middle" font-family="${cssFont}" font-size="${numSize.toFixed(2)}" fill="${majorStroke}">${pc.pairNumber}</text>`);
         }
       }
+    }
+
+    if (bixGeo.rightLogoMode !== 'off' && bixGeo.rightGapBox && Engine.buildBixRightLogoSvg) {
+      out.push(Engine.buildBixRightLogoSvg(bixGeo, x0, y0, scale, state.print.headerColorMode || 'color'));
     }
 
     return out.join('');
@@ -1237,6 +1329,66 @@
         </div>
         <div class="text-[var(--muted-foreground)] font-mono tabular-nums">
           Pair pitch: <span class="text-[var(--foreground)]">${bixGeo.pairPitchMm.toFixed(2)} mm (${(bixGeo.pairPitchMm / 25.4).toFixed(3)}")</span> · Active span: ${bixGeo.pairSpanMm.toFixed(1)} mm
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-[var(--border)]">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[var(--muted-foreground)] font-medium">Right-Side Gap Logo</span>
+            <span class="font-mono text-xs text-[var(--muted-foreground)] tabular-nums">${bixGeo.insetRightMm} × ${tpl.labelHeightMm} mm</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            ${[
+              { id: 'off', label: 'Off' },
+              { id: 'brand', label: 'CableMark Pro' },
+              { id: 'custom', label: 'Custom Logo' },
+            ].map((m) => `
+              <button data-action="set-bix-right-logo-mode" data-mode="${m.id}" class="px-2 py-1.5 rounded font-medium border cursor-pointer ${bixGeo.rightLogoMode === m.id ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)]'}">${m.label}</button>
+            `).join('')}
+          </div>
+
+          ${bixGeo.rightLogoMode !== 'off' ? `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)]">Orientation</span>
+              <div class="flex items-center rounded border border-[var(--border)] overflow-hidden">
+                ${[
+                  { deg: 0, label: '0°' },
+                  { deg: 90, label: '90° CW' },
+                  { deg: -90, label: '90° CCW' },
+                ].map((r) => `
+                  <button data-action="set-bix-logo-rotate" data-deg="${r.deg}" class="px-2 py-1 text-xs font-medium cursor-pointer ${bixGeo.rightLogoRotate === r.deg ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--background)] text-[var(--muted-foreground)]'}">${r.label}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            ${bixGeo.rightLogoMode === 'custom' ? `
+              <div class="flex items-center justify-between gap-2 p-2 rounded bg-[var(--background)] border border-[var(--border)]">
+                ${bixGeo.rightLogoDataUrl ? `
+                  <div class="flex items-center gap-2 min-w-0">
+                    <img src="${escapeHtml(bixGeo.rightLogoDataUrl)}" alt="Uploaded logo preview" class="w-8 h-8 object-contain rounded border border-[var(--border)] bg-white p-0.5 shrink-0" />
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium text-[var(--foreground)] truncate">${escapeHtml(bixGeo.rightLogoName || 'Custom Logo')}</div>
+                      <div class="text-xs font-mono text-[var(--muted-foreground)]">${bixGeo.rightLogoWidth} × ${bixGeo.rightLogoHeight} px</div>
+                    </div>
+                  </div>
+                ` : `
+                  <span class="text-xs text-[var(--muted-foreground)]">No image uploaded yet</span>
+                `}
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <label class="px-2.5 py-1 rounded font-medium bg-[var(--accent)] text-[var(--foreground)] border border-[var(--border)] hover:opacity-90 cursor-pointer">
+                    ${bixGeo.rightLogoDataUrl ? 'Replace' : 'Upload Logo'}
+                    <input id="inp-bix-right-logo" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,.png,.jpg,.jpeg,.svg,.webp" class="hidden" />
+                  </label>
+                  ${bixGeo.rightLogoDataUrl ? `<button data-action="clear-bix-right-logo" title="Remove uploaded logo" class="px-2 py-1 rounded text-xs text-[var(--muted-foreground)] hover:text-[var(--error)] cursor-pointer">✕</button>` : ''}
+                </div>
+              </div>
+            ` : ''}
+
+            ${bixGeo.insetRightMm < 4 ? `
+              <div class="p-2 rounded bg-[var(--background)] border border-[var(--primary)] text-xs text-[var(--foreground)]">
+                Right Gap is currently ${bixGeo.insetRightMm} mm — widen <strong>Right Gap</strong> above (e.g. 10–18 mm) to give the logo more room.
+              </div>
+            ` : ''}
+          ` : ''}
         </div>
       </div>
 
@@ -2066,7 +2218,7 @@
 
     bindChange('sel-ports-strip', (e) => { state.style.portsPerStripOverride = parseInt(e.target.value, 10) || 1; state.previewPage = 1; persistState(); renderAll(); });
     bindChange('chk-port-dividers', (e) => { state.style.showPortDividers = e.target.checked; persistState(); renderAll(); });
-    bindChange('chk-bix-fill', (e) => { state.style.printBixFill = e.target.checked; persistState(); renderAll(); });
+    bindChange('chk-bix-fill', (e) => { state.style.printBixFill = e.target.checked; refreshBixLogoJpegForBg(); persistState(); renderAll(); });
     bindChange('chk-bix-pair-ticks', (e) => { state.style.bix.showPairTicks = e.target.checked; persistState(); renderAll(); });
     bindChange('chk-bix-pair-nums', (e) => { state.style.bix.showPairNumbers = e.target.checked; persistState(); renderAll(); });
     bindChange('chk-bix-group-dividers', (e) => { state.style.bix.showGroupDividers = e.target.checked; persistState(); renderAll(); });
@@ -2085,6 +2237,9 @@
       delete state.style.bix.insetMm;
       persistState();
       renderAll();
+    });
+    bindChange('inp-bix-right-logo', (e) => {
+      if (e.target.files && e.target.files[0]) handleBixLogoUpload(e.target.files[0]);
     });
     bindChange('chk-seq-new-strip', (e) => { state.seq.startNewStrip = e.target.checked; });
     bindChange('chk-pdf-outlines', (e) => { state.print.showOutlinesInPdf = e.target.checked; persistState(); renderAll(); });
@@ -2436,6 +2591,7 @@
         break;
       case 'set-bix-color':
         state.style.bixColorId = btn.dataset.color;
+        refreshBixLogoJpegForBg();
         persistState();
         renderAll();
         break;
@@ -2500,6 +2656,38 @@
         renderAll();
         break;
       }
+      case 'set-bix-right-logo-mode': {
+        const mode = ['brand', 'custom'].includes(btn.dataset.mode) ? btn.dataset.mode : 'off';
+        state.style.bix.rightLogoMode = mode;
+        let expandedMsg = '';
+        if (mode !== 'off' && (Number(state.style.bix.insetRightMm) || 0) < 5) {
+          state.style.bix.insetRightMm = 14;
+          delete state.style.bix.insetMm;
+          expandedMsg = 'Expanded Right Gap to 14 mm for right-side logo';
+        }
+        persistState();
+        renderAll();
+        if (expandedMsg) showToast(expandedMsg, 'info');
+        break;
+      }
+      case 'set-bix-logo-rotate': {
+        const deg = parseInt(btn.dataset.deg, 10);
+        state.style.bix.rightLogoRotate = deg === 90 ? 90 : (deg === -90 ? -90 : 0);
+        persistState();
+        renderAll();
+        break;
+      }
+      case 'clear-bix-right-logo':
+        state.style.bix.rightLogoDataUrl = '';
+        state.style.bix.rightLogoJpegBase64 = '';
+        state.style.bix.rightLogoWidth = 0;
+        state.style.bix.rightLogoHeight = 0;
+        state.style.bix.rightLogoName = '';
+        state.style.bix.rightLogoMode = 'off';
+        persistState();
+        renderAll();
+        showToast('Removed custom BIX logo', 'info');
+        break;
       case 'set-wrap-repeat':
         state.style.wrapRepeat = btn.dataset.val;
         persistState();

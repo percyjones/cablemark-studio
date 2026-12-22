@@ -1220,7 +1220,7 @@
    * Low-level pure-JS PDF 1.4 Document Builder with byte-accurate xref table
    * and optional embedded open-source TrueType (/FontFile2) font support.
    */
-  function createPdfDocument(pageWidthPt, pageHeightPt, pageStreams, embeddedFontSpec) {
+  function createPdfDocument(pageWidthPt, pageHeightPt, pageStreams, embeddedFontSpec, embeddedImages) {
     const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
     const byteLen = (str) => (encoder ? encoder.encode(str).length : Buffer.byteLength(str, 'utf8'));
 
@@ -1230,7 +1230,7 @@
       return objects.length; // 1-based object number
     };
 
-    // Reserve IDs: 1 = Catalog, 2 = Pages, 3..8 = Base-14 Fonts (+ optional /F7 TrueType)
+    // Reserve IDs: 1 = Catalog, 2 = Pages, 3..8 = Base-14 Fonts (+ optional /F7 TrueType + optional /Im* Images)
     const catalogId = addObj('');
     const pagesId = addObj('');
     const fHelvId = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
@@ -1258,6 +1258,23 @@
       extraFontEntry = ` /F7 ${ttFontId} 0 R`;
     }
 
+    let xObjDict = '';
+    if (Array.isArray(embeddedImages) && embeddedImages.length > 0) {
+      const xEntries = [];
+      for (const img of embeddedImages) {
+        if (!img || !img.jpegBase64 || !img.width || !img.height) continue;
+        const imgBytes = decodeBase64Bytes(img.jpegBase64);
+        const a85 = encodeAscii85(imgBytes);
+        const imgId = addObj(
+          `<< /Type /XObject /Subtype /Image /Width ${Math.round(img.width)} /Height ${Math.round(img.height)} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCII85Decode /DCTDecode] /Length ${byteLen(a85)} >>\nstream\n${a85}\nendstream`
+        );
+        xEntries.push(`/${img.name || 'Im1'} ${imgId} 0 R`);
+      }
+      if (xEntries.length > 0) {
+        xObjDict = ` /XObject << ${xEntries.join(' ')} >>`;
+      }
+    }
+
     const fontDict = `/Font << /F1 ${fHelvId} 0 R /F2 ${fHelvBId} 0 R /F3 ${fCourId} 0 R /F4 ${fCourBId} 0 R /F5 ${fTimesId} 0 R /F6 ${fTimesBId} 0 R${extraFontEntry} >>`;
     const pageIds = [];
 
@@ -1265,7 +1282,7 @@
       const len = byteLen(stream);
       const contentId = addObj(`<< /Length ${len} >>\nstream\n${stream}\nendstream`);
       const pageId = addObj(
-        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageWidthPt.toFixed(3)} ${pageHeightPt.toFixed(3)}] /Resources << ${fontDict} >> /Contents ${contentId} 0 R >>`
+        `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${pageWidthPt.toFixed(3)} ${pageHeightPt.toFixed(3)}] /Resources << ${fontDict}${xObjDict} >> /Contents ${contentId} 0 R >>`
       );
       pageIds.push(pageId);
     }
@@ -1321,12 +1338,19 @@
     showGroupDividers: false,
     insetLeftMm: 7.8,
     insetRightMm: 7.8,
+    rightLogoMode: 'off',       // 'off' | 'brand' | 'custom'
+    rightLogoRotate: 0,         // 0 | 90 | -90
+    rightLogoDataUrl: '',       // original PNG/SVG/JPG data URL for live preview
+    rightLogoJpegBase64: '',    // RGB JPEG base64 for 1:1 PDF Image XObject
+    rightLogoWidth: 0,
+    rightLogoHeight: 0,
+    rightLogoName: '',
   };
 
   /**
    * Compute exact physical pair-aligned geometry for Belden BIX / GigaBIX designation strips.
    * Supports both Dual-Row (Upper + Lower wafer, e.g. 12×4-pair cables per strip) and Single-Row layouts,
-   * with independent Left and Right end gaps (insetLeftMm / insetRightMm).
+   * with independent Left and Right end gaps (insetLeftMm / insetRightMm) and optional right-gap logo.
    * Shared single source of truth for live SVG preview, magnified inspector, and 1:1 vector PDF.
    */
   function computeBixGeometry(template, bixOpts) {
@@ -1374,6 +1398,27 @@
     const showPairTicks = raw.showPairTicks !== false;
     const showPairNumbers = Boolean(raw.showPairNumbers);
     const showGroupDividers = Boolean(raw.showGroupDividers);
+
+    const rightLogoMode = ['brand', 'custom'].includes(raw.rightLogoMode) ? raw.rightLogoMode : 'off';
+    const rightLogoRotate = raw.rightLogoRotate === 90 ? 90 : (raw.rightLogoRotate === -90 ? -90 : 0);
+    const rightLogoDataUrl = typeof raw.rightLogoDataUrl === 'string' ? raw.rightLogoDataUrl : '';
+    const rightLogoJpegBase64 = typeof raw.rightLogoJpegBase64 === 'string' ? raw.rightLogoJpegBase64 : '';
+    const rightLogoWidth = Math.max(0, parseInt(raw.rightLogoWidth, 10) || 0);
+    const rightLogoHeight = Math.max(0, parseInt(raw.rightLogoHeight, 10) || 0);
+    const rightLogoName = typeof raw.rightLogoName === 'string' ? raw.rightLogoName : '';
+
+    const logoPadX = Math.min(1.1, insetRightMm * 0.11);
+    const logoPadY = Math.min(1.1, hMm * 0.10);
+    const rightGapBox = insetRightMm >= 2.5 ? {
+      gapXMm: insetLeftMm + pairSpanMm,
+      gapWMm: insetRightMm,
+      xMm: insetLeftMm + pairSpanMm + logoPadX,
+      yMm: logoPadY,
+      wMm: Math.max(1.0, insetRightMm - logoPadX * 2),
+      hMm: Math.max(1.0, hMm - logoPadY * 2),
+      cxMm: insetLeftMm + pairSpanMm + insetRightMm / 2,
+      cyMm: hMm / 2,
+    } : null;
 
     const majorStep = (groupPairs === 1 || groupPairs >= totalPairs)
       ? (totalPairs === 25 ? 5 : 4)
@@ -1470,6 +1515,14 @@
       showPairTicks,
       showPairNumbers,
       showGroupDividers,
+      rightLogoMode,
+      rightLogoRotate,
+      rightLogoDataUrl,
+      rightLogoJpegBase64,
+      rightLogoWidth,
+      rightLogoHeight,
+      rightLogoName,
+      rightGapBox,
       centerLineYMm,
       majorStep,
       minorTickMm,
@@ -1481,6 +1534,29 @@
         yOffsetMm: rowBands[0].yMm,
         hMm: rowBands[0].hMm,
       },
+    };
+  }
+
+  function computeRightLogoPlacement(bixGeo, aspect) {
+    if (!bixGeo || !bixGeo.rightGapBox) return null;
+    const box = bixGeo.rightGapBox;
+    const rot = bixGeo.rightLogoRotate === 90 ? 90 : (bixGeo.rightLogoRotate === -90 ? -90 : 0);
+    const asp = aspect > 0 ? aspect : 1;
+    let drawWMm;
+    let drawHMm;
+    if (rot === 90 || rot === -90) {
+      drawWMm = Math.min(box.hMm, box.wMm * asp);
+      drawHMm = drawWMm / asp;
+    } else {
+      drawWMm = Math.min(box.wMm, box.hMm * asp);
+      drawHMm = drawWMm / asp;
+    }
+    return {
+      cxMm: box.cxMm,
+      cyMm: box.cyMm,
+      drawWMm,
+      drawHMm,
+      rotate: rot,
     };
   }
 
@@ -1761,6 +1837,113 @@
     return out.join('');
   }
 
+  function buildBrandEmblemPdfCmds(ex, eyTop, sizePt, colorMode) {
+    const p = getBrandPalette(colorMode || 'color');
+    const s = sizePt / 24;
+    const uRect = (u, v, w, h, r) => pdfRoundedRectPath(ex + u * s, eyTop - (v + h) * s, w * s, h * s, (r || 0) * s);
+    const pU = (u) => (ex + u * s).toFixed(3);
+    const pV = (v) => (eyTop - v * s).toFixed(3);
+    return [
+      `${p.badgeRgb} rg ${uRect(0, 0, 24, 24, 4.6)} f`,
+      `${p.cableRgb} rg`,
+      `${uRect(2.2, 7.5, 19.6, 2.1, 0.85)} f`,
+      `${uRect(2.2, 14.4, 19.6, 2.1, 0.85)} f`,
+      `${uRect(2.2, 7.0, 1.9, 3.1, 0.5)} f`,
+      `${uRect(2.2, 13.9, 1.9, 3.1, 0.5)} f`,
+      `${uRect(19.5, 6.8, 2.3, 3.5, 0.55)} f`,
+      `${uRect(19.5, 13.7, 2.3, 3.5, 0.55)} f`,
+      `${p.collarRgb} rg ${pU(6.8)} ${pV(3.4)} m ${pU(14.4)} ${pV(3.4)} l ${pU(17.2)} ${pV(6.2)} l ${pU(17.2)} ${pV(20.6)} l ${pU(6.8)} ${pV(20.6)} l h f`,
+      `${p.foldRgb} rg ${pU(14.4)} ${pV(3.4)} m ${pU(14.4)} ${pV(6.2)} l ${pU(17.2)} ${pV(6.2)} l h f`,
+      `${p.badgeRgb} rg`,
+      `${uRect(8.6, 8.0, 5.1, 1.55, 0.45)} f`,
+      `${uRect(8.6, 11.15, 6.7, 1.55, 0.45)} f`,
+      `${uRect(8.6, 14.3, 4.2, 1.55, 0.45)} f`,
+      `${uRect(8.7, 18.0, 0.7, 1.4, 0.2)} f`,
+      `${uRect(10.6, 18.0, 0.7, 1.4, 0.2)} f`,
+      `${uRect(12.5, 18.0, 0.7, 1.4, 0.2)} f`,
+      `${uRect(14.4, 18.0, 0.7, 1.4, 0.2)} f`,
+    ];
+  }
+
+  /**
+   * Render optional logo inside the BIX right-side gap as SVG (supports built-in CableMark Pro emblem and custom uploaded image)
+   */
+  function buildBixRightLogoSvg(bixGeo, x0, y0, scale, colorMode) {
+    if (!bixGeo || !bixGeo.rightGapBox || bixGeo.rightLogoMode === 'off') return '';
+    const box = bixGeo.rightGapBox;
+
+    if (bixGeo.rightLogoMode === 'brand') {
+      const place = computeRightLogoPlacement(bixGeo, 1);
+      if (!place) return '';
+      const sz = Math.min(place.drawWMm, place.drawHMm) * scale;
+      const cx = x0 + place.cxMm * scale;
+      const cy = y0 + place.cyMm * scale;
+      const rotAttr = place.rotate ? ` transform="rotate(${place.rotate} ${cx.toFixed(2)} ${cy.toFixed(2)})"` : '';
+      return `<g${rotAttr}>${buildBrandEmblemSvgGroup(cx - sz / 2, cy - sz / 2, sz, colorMode || 'color')}</g>`;
+    }
+
+    if (bixGeo.rightLogoMode === 'custom' && bixGeo.rightLogoDataUrl) {
+      const aspect = (bixGeo.rightLogoWidth > 0 && bixGeo.rightLogoHeight > 0)
+        ? bixGeo.rightLogoWidth / bixGeo.rightLogoHeight
+        : 1;
+      const place = computeRightLogoPlacement(bixGeo, aspect);
+      if (!place) return '';
+      const cx = x0 + place.cxMm * scale;
+      const cy = y0 + place.cyMm * scale;
+      const dw = place.drawWMm * scale;
+      const dh = place.drawHMm * scale;
+      const rotAttr = place.rotate ? ` transform="rotate(${place.rotate} ${cx.toFixed(2)} ${cy.toFixed(2)})"` : '';
+      const safeHref = String(bixGeo.rightLogoDataUrl).replace(/"/g, '&quot;');
+      return `<g${rotAttr}><image x="${(cx - dw / 2).toFixed(2)}" y="${(cy - dh / 2).toFixed(2)}" width="${dw.toFixed(2)}" height="${dh.toFixed(2)}" href="${safeHref}" preserveAspectRatio="xMidYMid meet" /></g>`;
+    }
+
+    return '';
+  }
+
+  /**
+   * Render optional logo inside the BIX right-side gap as native PDF 1.4 vector paths or /Im1 Image XObject
+   */
+  function buildBixRightLogoPdfCmds(bixGeo, sx, printY, printH, colorMode, imgResourceName) {
+    if (!bixGeo || !bixGeo.rightGapBox || bixGeo.rightLogoMode === 'off') return [];
+    const box = bixGeo.rightGapBox;
+
+    if (bixGeo.rightLogoMode === 'brand') {
+      const place = computeRightLogoPlacement(bixGeo, 1);
+      if (!place) return [];
+      const szPt = Math.min(place.drawWMm, place.drawHMm) * MM_TO_PT;
+      const cxPt = sx + place.cxMm * MM_TO_PT;
+      const cyPt = printY + printH - place.cyMm * MM_TO_PT;
+      const cmds = ['q'];
+      cmds.push(`1 0 0 1 ${cxPt.toFixed(3)} ${cyPt.toFixed(3)} cm`);
+      if (place.rotate === 90) cmds.push('0 -1 1 0 0 0 cm');
+      else if (place.rotate === -90) cmds.push('0 1 -1 0 0 0 cm');
+      const emblemCmds = buildBrandEmblemPdfCmds(-szPt / 2, szPt / 2, szPt, colorMode || 'color');
+      for (const c of emblemCmds) cmds.push(c);
+      cmds.push('Q');
+      return cmds;
+    }
+
+    if (bixGeo.rightLogoMode === 'custom' && imgResourceName && bixGeo.rightLogoWidth > 0 && bixGeo.rightLogoHeight > 0) {
+      const aspect = bixGeo.rightLogoWidth / bixGeo.rightLogoHeight;
+      const place = computeRightLogoPlacement(bixGeo, aspect);
+      if (!place) return [];
+      const cxPt = sx + place.cxMm * MM_TO_PT;
+      const cyPt = printY + printH - place.cyMm * MM_TO_PT;
+      const dwPt = place.drawWMm * MM_TO_PT;
+      const dhPt = place.drawHMm * MM_TO_PT;
+      const cmds = ['q'];
+      cmds.push(`1 0 0 1 ${cxPt.toFixed(3)} ${cyPt.toFixed(3)} cm`);
+      if (place.rotate === 90) cmds.push('0 -1 1 0 0 0 cm');
+      else if (place.rotate === -90) cmds.push('0 1 -1 0 0 0 cm');
+      cmds.push(`${dwPt.toFixed(3)} 0 0 ${dhPt.toFixed(3)} ${(-dwPt / 2).toFixed(3)} ${(-dhPt / 2).toFixed(3)} cm`);
+      cmds.push(`/${imgResourceName} Do`);
+      cmds.push('Q');
+      return cmds;
+    }
+
+    return [];
+  }
+
   /**
    * Build crisp native PDF 1.4 vector commands for the top-of-sheet CableMark Studio Pro header
    */
@@ -1775,40 +1958,12 @@
     const oy = Number(opts.offsetYMm || 0);
     const px = (xMm) => (xMm + ox) * MM_TO_PT;
     const py = (yFromTopMm) => (sheet.heightMm - (yFromTopMm + oy)) * MM_TO_PT;
-    const s = (m.emblemH / 24) * MM_TO_PT;
-    const ex = px(m.leftX);
-    const eyTop = py(m.emblemY);
-    const uRect = (u, v, w, h, r) => pdfRoundedRectPath(ex + u * s, eyTop - (v + h) * s, w * s, h * s, (r || 0) * s);
 
     const cmds = ['q'];
 
-    // 1. Emblem outer badge
-    cmds.push(`${p.badgeRgb} rg ${uRect(0, 0, 24, 24, 4.6)} f`);
-
-    // 2. Twin structured cable runs + boots + right contact terminals
-    cmds.push(`${p.cableRgb} rg`);
-    cmds.push(`${uRect(2.2, 7.5, 19.6, 2.1, 0.85)} f`);
-    cmds.push(`${uRect(2.2, 14.4, 19.6, 2.1, 0.85)} f`);
-    cmds.push(`${uRect(2.2, 7.0, 1.9, 3.1, 0.5)} f`);
-    cmds.push(`${uRect(2.2, 13.9, 1.9, 3.1, 0.5)} f`);
-    cmds.push(`${uRect(19.5, 6.8, 2.3, 3.5, 0.55)} f`);
-    cmds.push(`${uRect(19.5, 13.7, 2.3, 3.5, 0.55)} f`);
-
-    // 3. Center chamfered cable-label sleeve tag + peel corner
-    const pU = (u) => (ex + u * s).toFixed(3);
-    const pV = (v) => (eyTop - v * s).toFixed(3);
-    cmds.push(`${p.collarRgb} rg ${pU(6.8)} ${pV(3.4)} m ${pU(14.4)} ${pV(3.4)} l ${pU(17.2)} ${pV(6.2)} l ${pU(17.2)} ${pV(20.6)} l ${pU(6.8)} ${pV(20.6)} l h f`);
-    cmds.push(`${p.foldRgb} rg ${pU(14.4)} ${pV(3.4)} m ${pU(14.4)} ${pV(6.2)} l ${pU(17.2)} ${pV(6.2)} l h f`);
-
-    // 4. Etched cable-ID print bars + micro pair ticks inside collar
-    cmds.push(`${p.badgeRgb} rg`);
-    cmds.push(`${uRect(8.6, 8.0, 5.1, 1.55, 0.45)} f`);
-    cmds.push(`${uRect(8.6, 11.15, 6.7, 1.55, 0.45)} f`);
-    cmds.push(`${uRect(8.6, 14.3, 4.2, 1.55, 0.45)} f`);
-    cmds.push(`${uRect(8.7, 18.0, 0.7, 1.4, 0.2)} f`);
-    cmds.push(`${uRect(10.6, 18.0, 0.7, 1.4, 0.2)} f`);
-    cmds.push(`${uRect(12.5, 18.0, 0.7, 1.4, 0.2)} f`);
-    cmds.push(`${uRect(14.4, 18.0, 0.7, 1.4, 0.2)} f`);
+    // 1..4. Shared vector emblem badge
+    const emblemCmds = buildBrandEmblemPdfCmds(px(m.leftX), py(m.emblemY), m.emblemH * MM_TO_PT, opts.headerColorMode || 'color');
+    for (const ec of emblemCmds) cmds.push(ec);
 
     // 5. Wordmark: CableMark STUDIO [PRO]
     const titleY = py(m.titleBaseY);
@@ -1897,6 +2052,18 @@
 
     const toPdfX = (xMm) => (xMm + Number(opts.offsetXMm || 0)) * MM_TO_PT;
     const toPdfYFromTop = (yMm, hMm) => (sheet.heightMm - (yMm + Number(opts.offsetYMm || 0) + hMm)) * MM_TO_PT;
+
+    const embeddedImages = [];
+    let bixRightImgResName = null;
+    if (bixGeo && bixGeo.rightLogoMode === 'custom' && bixGeo.rightLogoJpegBase64 && bixGeo.rightLogoWidth > 0 && bixGeo.rightLogoHeight > 0) {
+      bixRightImgResName = 'Im1';
+      embeddedImages.push({
+        name: bixRightImgResName,
+        width: bixGeo.rightLogoWidth,
+        height: bixGeo.rightLogoHeight,
+        jpegBase64: bixGeo.rightLogoJpegBase64,
+      });
+    }
 
     const pageStreams = [];
 
@@ -2065,6 +2232,12 @@
             }
             cmds.push('Q');
           }
+
+          // Optional logo inside right-side BIX end gap (built-in CableMark Pro emblem or uploaded company logo)
+          if (bixGeo.rightLogoMode !== 'off' && bixGeo.rightGapBox) {
+            const logoCmds = buildBixRightLogoPdfCmds(bixGeo, sx, printY, printH, opts.headerColorMode || 'color', bixRightImgResName);
+            for (const lc of logoCmds) cmds.push(lc);
+          }
         } else {
           const ports = layout.portsPerStrip;
           const cellW = innerW / ports;
@@ -2118,7 +2291,7 @@
       pageStreams.push(cmds.join('\n'));
     }
 
-    return createPdfDocument(pageW, pageH, pageStreams, fontSpec);
+    return createPdfDocument(pageW, pageH, pageStreams, fontSpec, embeddedImages);
   }
 
   /**
@@ -2405,8 +2578,10 @@
     buildFontFaceCss,
     getFontSpec,
     computeBixGeometry,
+    computeRightLogoPlacement,
     computeSheetHeaderMetrics,
     buildBrandEmblemSvg,
+    buildBixRightLogoSvg,
     buildSheetHeaderSvg,
     buildSheetHeaderPdfCmds,
     sanitizePdfText,

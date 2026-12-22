@@ -307,7 +307,50 @@ assertValidPdf(pdfBixAsym, 1);
 const asymLeftPt = ((bix12Tpl.marginLeftMm + 12.0) * Engine.MM_TO_PT).toFixed(3);
 const asymRightPt = ((bix12Tpl.marginLeftMm + 164.4) * Engine.MM_TO_PT).toFixed(3);
 assert.ok(pdfBixAsym.includes(`${asymLeftPt} `) && pdfBixAsym.includes(`${asymRightPt} `), 'Asymmetric BIX PDF must use independent left and right gap coordinates');
-console.log('  OK: BIX Dual-Row 12-cable, independent Left/Right end gaps, center line, and vector PDF verified!');
+
+// Test BIX right-side gap logo: built-in CableMark Pro vector emblem + custom uploaded JPEG (/XObject /Im1) + 90° rotation
+const pdfBixBrandLogo = Engine.generateLabelsPdf(bix12Tpl, bix12Rows, {
+  fontFamily: 'roboto_cond',
+  bold: true,
+  bix: {
+    rowsPerStrip: 2,
+    totalPairs: 24,
+    groupPairs: 4,
+    insetLeftMm: 3.5,
+    insetRightMm: 14.5,
+    rightLogoMode: 'brand',
+    rightLogoRotate: 0,
+  },
+});
+assertValidPdf(pdfBixBrandLogo, 1);
+
+const sampleLogoJpegB64 = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEPERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAA8AHgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5l0DSNR17VodK0q3+0Xk+7y496pu2qWPLEAcAnrXWf8Kj+If/AEL/AP5OQf8AxdHwE/5Kzov/AG3/APREldX8XPiL4y0H4h6npWlax9ns4PK8uP7NC+3dCjHlkJPJJ615OY5jmX9pLA4FQ+DnbnzfzNdH6dO+p34XC4T6o8RiHL4uX3bdr9TlP+FR/EP/AKF//wAnIP8A4uj/AIVH8Q/+hf8A/JyD/wCLo/4W58Q/+hg/8k4P/iKP+FufEP8A6GD/AMk4P/iKP+Ml/wCnH/lQP+Ej/p5/5KH/AAqP4h/9C/8A+TkH/wAXR/wqP4h/9C//AOTkH/xdH/C3PiH/ANDB/wCScH/xFH/C3PiH/wBDB/5Jwf8AxFH/ABkv/Tj/AMqB/wAJH/Tz/wAlD/hUfxD/AOhf/wDJyD/4uj/hUfxD/wChf/8AJyD/AOLo/wCFufEP/oYP/JOD/wCIo/4W58Q/+hg/8k4P/iKP+Ml/6cf+VA/4SP8Ap5/5KH/Co/iH/wBC/wD+TkH/AMXR/wAKj+If/Qv/APk5B/8AF0f8Lc+If/Qwf+ScH/xFH/C3PiH/ANDB/wCScH/xFH/GS/8ATj/yoH/CR/08/wDJQ/4VH8Q/+hf/APJyD/4uj/hUfxD/AOhf/wDJyD/4uj/hbnxD/wChg/8AJOD/AOIo/wCFufEP/oYP/JOD/wCIo/4yX/px/wCVA/4SP+nn/kof8Kj+If8A0L//AJOQf/F0f8Kj+If/AEL/AP5OQf8AxdH/AAtz4h/9DB/5Jwf/ABFdX8I/iL4y174h6ZpWq6x9os5/N8yP7NCm7bC7DlUBHIB61hisRxHhaE68/Y2im3bnvZK5pRpZVWqRpx9peTS+z1PKNf0jUdB1abStVt/s95Bt8yPer7dyhhypIPBB60V1nx7/AOSs61/2w/8AREdFfRZdiJYrB0q895Ri3ba7SZ5WLpKjXnTjtFtfcw+An/JWdF/7b/8AoiSj49/8lZ1r/th/6Ijo+An/ACVnRf8Atv8A+iJKPj3/AMlZ1r/th/6IjrxP+al/7gf+5D0f+ZR/3E/9tNzwD8Hf+Eq8J2Wvf8JF9j+1eZ+5+xeZt2yMn3vMGc7c9O9bv/DPn/U3f+U3/wC213XwE/5JNov/AG3/APR8ldzX5/mvFmb0MdWpU61oxlJL3Y7JtLofT4LJMDVw1OcoauKb1fVep4Z/wz5/1N3/AJTf/tteb/FDwd/whGvwaV/aP2/zbVbjzPI8rGXdduNzf3M5z3r67r5v/ah/5H+x/wCwVH/6Nlr1uE+I8yzDMVRxFTmjZu1or8kjizvKcJhcK6lKFnddX+rM/wAG/A/4oeMPDdr4i8O+GPtul3e/yJ/t9tHv2OyN8ryBhhlYcjtWv/wzV8a/+hL/APKpZ/8Ax2vUfgH+0l4G8A/CbRfCWsaV4jnvrDz/ADZLS3haI755JBtLSqejjOQOc13X/DYXwz/6Afi7/wABLf8A+P1+ludS+iPkEo9z50/4Zq+Nf/Ql/wDlUs//AI7R/wAM1fGv/oS//KpZ/wDx2vov/hsL4Z/9APxd/wCAlv8A/H6P+Gwvhn/0A/F3/gJb/wDx+lz1ew+WPc+dP+GavjX/ANCX/wCVSz/+O0f8M1fGv/oS/wDyqWf/AMdr6L/4bC+Gf/QD8Xf+Alv/APH6P+Gwvhn/ANAPxd/4CW//AMfo56vYOWPc+aNb/Z9+L2i6NfaxqfhHyLGwt5Lm5l/tG1bZGilmbCyknABOACayPgJ/yVnRf+2//oiSvpH4h/tVfD3xF4A8ReH7LRvFMd1qelXNnC81tAEV5ImRSxExIGWGcAnHY183fAT/AJKzov8A23/9ESV5+cOTyzE8y+xP/wBJZ04BJYylb+aP5oPj3/yVnWv+2H/oiOij49/8lZ1r/th/6IjorTJP+Rbh/wDBD/0lCzH/AHur/il+bD4Cf8lZ0X/tv/6Iko+Pf/JWda/7Yf8AoiOj4Cf8lZ0X/tv/AOiJKPj3/wAlZ1r/ALYf+iI68v8A5qX/ALgf+5Ds/wCZR/3E/wDbT3P4Cf8AJJtF/wC2/wD6Pkrua+L7DxL4j0+0SzsPEGrWltHnZDBeSIi5JJwoOBySfxqf/hMvF/8A0NWu/wDgwl/+Kr5nH8B4jFYqrXVVJTk3s+ruevheJaVGjCm4P3Ul9yPsmvm/9qH/AJH+x/7BUf8A6Nlrhv8AhMvF/wD0NWu/+DCX/wCKrN1TU9S1W4W41TULu+mVNiyXMzSMFyTgFiTjJPHua9Dh7hCtlWNWInUUlZqyT6nLmme08bh3SjBrVH098B/hL8PvE/wo0bXNc8P/AGvULnz/ADpvtk6bts8iL8quAPlUDgdq7n/hQ/wo/wChV/8AKhdf/HK+HaK+8sfMn3F/wof4Uf8AQq/+VC6/+OUf8KH+FH/Qq/8AlQuv/jlfDtFFn3A+4v8AhQ/wo/6FX/yoXX/xyvjn4g2FppXj3xDpdhF5NpZ6pc28Ee4tsjSVlUZJJOAByTmsOimkAV3XwE/5Kzov/bf/ANESVwtd18BP+Ss6L/23/wDREleZnf8AyLcR/gn/AOks7cu/3ul/ij+aD49/8lZ1r/th/wCiI6KPj3/yVnWv+2H/AKIjooyT/kW4f/BD/wBJQZj/AL3V/wAUvzZQ+Eer6doPxD0zVdVuPs9nB5vmSbGfbuhdRwoJPJA6V6vr+r/AvXtWm1XVbj7ReT7fMk2XqbtqhRwoAHAA6V8+0Vy5jkFLHYlYr2s4SUeX3Jcul2+ze779jbC5nPD0XR5Iyje/vK+trdz3P/jHr/P2+j/jHr/P2+vDKK5f9WP+oyv/AODP+Abf2x/04p/+A/8ABPc/+Mev8/b6P+Mev8/b68Moo/1Y/wCoyv8A+DP+AH9sf9OKf/gP/BPc/wDjHr/P2+j/AIx6/wA/b68Moo/1Y/6jK/8A4M/4Af2x/wBOKf8A4D/wT3P/AIx6/wA/b6P+Mev8/b68Moo/1Y/6jK//AIM/4Af2x/04p/8AgP8AwT3P/jHr/P2+j/jHr/P2+vDKKP8AVj/qMr/+DP8AgB/bH/Tin/4D/wAE9z/4x6/z9vq/oGr/AAL0HVodV0q4+z3kG7y5Nl6+3cpU8MCDwSOlfPtFTPhWNSLhPF1mno056NfcOOdOLUo0Kaa/u/8ABOr+Lmr6dr3xD1PVdKuPtFnP5XlybGTdthRTwwBHII6UVylFfRYXDxwtCFCG0Ukr72SseVWqutUlUlvJt/ef/9k=';
+const bixCustomCfg = {
+  rowsPerStrip: 2,
+  totalPairs: 24,
+  groupPairs: 4,
+  insetLeftMm: 3.5,
+  insetRightMm: 14.5,
+  rightLogoMode: 'custom',
+  rightLogoRotate: 90,
+  rightLogoDataUrl: 'data:image/jpeg;base64,' + sampleLogoJpegB64,
+  rightLogoJpegBase64: sampleLogoJpegB64,
+  rightLogoWidth: 120,
+  rightLogoHeight: 60,
+};
+const geoCustomLogo = Engine.computeBixGeometry(bix12Tpl, bixCustomCfg);
+const logoSvg = Engine.buildBixRightLogoSvg(geoCustomLogo, 0, 0, 1, 'color');
+assert.ok(logoSvg.includes('<image ') && logoSvg.includes('rotate(90 '), 'SVG right-gap custom logo must render rotated <image>');
+const pdfBixCustomLogo = Engine.generateLabelsPdf(bix12Tpl, bix12Rows, {
+  fontFamily: 'roboto_cond',
+  bold: true,
+  bix: bixCustomCfg,
+});
+assertValidPdf(pdfBixCustomLogo, 1);
+assert.ok(pdfBixCustomLogo.includes('/Subtype /Image'), 'Custom right-gap logo PDF must embed Image XObject');
+assert.ok(pdfBixCustomLogo.includes('/Filter [/ASCII85Decode /DCTDecode]'), 'Custom right-gap logo PDF must use ASCII85+DCTDecode');
+assert.ok(pdfBixCustomLogo.includes('/Im1 Do'), 'Custom right-gap logo PDF must draw /Im1 Do');
+console.log('  OK: BIX Dual-Row 12-cable, independent Left/Right end gaps, right-gap logos (vector & custom JPEG), and PDF verified!');
 
 // 7. Verify all FONT_CATALOG fonts, embedded TrueType PDF generation, font size cap/manual mode, and updated Belden layouts
 assert.ok(Engine.FONT_CATALOG.length >= 9, 'Expected at least 9 fonts in FONT_CATALOG');
@@ -401,6 +444,8 @@ fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, 'sample-patch.pdf'), pdfPatch, 'utf8');
 fs.writeFileSync(path.join(outDir, 'sample-calibration.pdf'), pdfCal, 'utf8');
 fs.writeFileSync(path.join(outDir, 'sample-bix.pdf'), pdfBix, 'utf8');
+fs.writeFileSync(path.join(outDir, 'sample-bix-brand-logo.pdf'), pdfBixBrandLogo, 'utf8');
+fs.writeFileSync(path.join(outDir, 'sample-bix-custom-logo.pdf'), pdfBixCustomLogo, 'utf8');
 fs.writeFileSync(path.join(outDir, 'sample-roboto.pdf'), pdfRoboto, 'utf8');
 fs.writeFileSync(path.join(outDir, 'sample-landscape.pdf'), pdfLandscape, 'utf8');
 fs.writeFileSync(path.join(outDir, 'sample-wrap-mono.pdf'), pdfWrapTitled, 'utf8');
