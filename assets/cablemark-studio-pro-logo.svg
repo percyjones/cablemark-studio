@@ -28,7 +28,7 @@
     <text x="352" y="29" text-anchor="middle" font-family="Helvetica, Arial, ui-sans-serif, system-ui, sans-serif" font-weight="700" font-size="16" letter-spacing="0.8" fill="#FBBF24">PRO</text>
 
     <!-- Precision Tagline & Brand Accent Rule -->
-    <text x="72" y="53" font-family="Helvetica, Arial, ui-sans-serif, system-ui, sans-serif" font-weight="500" font-size="11.2" letter-spacing="0.9" fill="#64748B">STRUCTURED CABLING LABEL SYSTEM  |  1:1 VECTOR</text>
+    <text x="72" y="53" font-family="Helvetica, Arial, ui-sans-serif, system-ui, sans-serif" font-weight="500" font-size="11.2" letter-spacing="0.9" fill="#64748B">STRUCTURED CABLING LABEL SYSTEM</text>
     <line x1="0" y1="66" x2="388" y2="66" stroke="#CBD5E1" stroke-width="1.2" />
     <line x1="0" y1="66" x2="180" y2="66" stroke="#D97706" stroke-width="3" />
   </g>

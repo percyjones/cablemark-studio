@@ -1722,7 +1722,7 @@
     out.push(`<text x="${(m.proPillX + m.proPillW / 2 + ox).toFixed(2)}" y="${(m.proBaseY + oy).toFixed(2)}" text-anchor="middle" font-family="${hdrFont}" font-weight="700" font-size="${proMm.toFixed(2)}" fill="${p.pillTxtHex}">PRO</text>`);
 
     if (m.showTagline) {
-      out.push(`<text x="${(m.xCable + ox).toFixed(2)}" y="${(m.tagBaseY + oy).toFixed(2)}" font-family="${hdrFont}" font-weight="400" font-size="${tagMm.toFixed(2)}" fill="${p.subHex}">STRUCTURED CABLING LABEL SYSTEM  |  1:1 VECTOR</text>`);
+      out.push(`<text x="${(m.xCable + ox).toFixed(2)}" y="${(m.tagBaseY + oy).toFixed(2)}" font-family="${hdrFont}" font-weight="400" font-size="${tagMm.toFixed(2)}" fill="${p.subHex}">STRUCTURED CABLING LABEL SYSTEM</text>`);
     }
 
     // Right metadata block
@@ -1803,7 +1803,7 @@
     cmds.push(`${p.pillTxtRgb} rg BT /F2 ${m.proPt.toFixed(2)} Tf 1 0 0 1 ${proTextX.toFixed(3)} ${py(m.proBaseY).toFixed(3)} Tm (PRO) Tj ET`);
 
     if (m.showTagline) {
-      cmds.push(`${p.subRgb} rg BT /F1 ${m.tagPt.toFixed(2)} Tf 1 0 0 1 ${px(m.xCable).toFixed(3)} ${py(m.tagBaseY).toFixed(3)} Tm (STRUCTURED CABLING LABEL SYSTEM  |  1:1 VECTOR) Tj ET`);
+      cmds.push(`${p.subRgb} rg BT /F1 ${m.tagPt.toFixed(2)} Tf 1 0 0 1 ${px(m.xCable).toFixed(3)} ${py(m.tagBaseY).toFixed(3)} Tm (STRUCTURED CABLING LABEL SYSTEM) Tj ET`);
     }
 
     // 6. Right-aligned sheet metadata block

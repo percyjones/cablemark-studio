@@ -349,6 +349,7 @@ for (const tpl of [...Engine.BUILTIN_TEMPLATES, ...Engine.EXTRA_LABELFLEX_PRESET
   assert.ok(m.leftX >= 8.0 && m.rightX <= sheet.widthMm - 8.0, `Header must stay within 8 mm horizontal safe margin on ${tpl.partNo}`);
 }
 assert.ok(pdfRoboto.includes('(Cable) Tj') && pdfRoboto.includes('(Mark) Tj') && pdfRoboto.includes('(PRO) Tj'), 'Label PDF must include CableMark Studio Pro header by default');
+assert.ok(!pdfRoboto.includes('1:1 VECTOR'), 'Sheet header logo tagline should not include 1:1 VECTOR');
 assert.ok(pdfCal.includes('(Cable) Tj') && pdfCal.includes('(PRO) Tj'), 'Calibration PDF must include CableMark Studio Pro header');
 
 const pdfNoHeader = Engine.generateLabelsPdf(revPatch, numSeq.slice(0, 6), { showSheetHeader: false });
@@ -366,7 +367,7 @@ const pdfWrapTitled = Engine.generateLabelsPdf(wrapTpl, numSeq.slice(0, 8), {
 assertValidPdf(pdfWrapTitled, 1);
 assert.ok(pdfWrapTitled.includes('BLDG A - IDF-1 TRUNK WRAPS'), 'Custom sheet title must appear in header');
 const hdrSvg = Engine.buildSheetHeaderSvg(revPatch, Engine.SHEET_SIZES.letter, 1, 2, { showSheetHeader: true, sheetTitle: 'CORE-1' });
-assert.ok(hdrSvg.includes('>PRO<') && hdrSvg.includes('CORE-1'), 'SVG sheet header must render PRO lockup and title');
+assert.ok(hdrSvg.includes('>PRO<') && hdrSvg.includes('CORE-1') && !hdrSvg.includes('VECTOR'), 'SVG sheet header must render PRO lockup and title without VECTOR');
 console.log('  OK: CableMark Studio Pro vector logo & top-of-sheet header verified across all 32 layouts!');
 
 // Save test PDFs to scratch for optional inspection
